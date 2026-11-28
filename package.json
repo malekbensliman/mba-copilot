@@ -14,25 +14,28 @@
     "env:push": "node scripts/push-env-to-vercel.mjs"
   },
   "dependencies": {
-    "@vercel/blob": "^2.4.0",
+    "@vercel/blob": "^2.9.0",
     "js-tiktoken": "^1.0.21",
     "lucide-react": "^0.400.0",
-    "next": "^16.1.6",
+    "next": "^16.4.6",
     "next-auth": "^5.0.0-beta.30",
-    "react": "^19.2.4",
-    "react-dom": "^19.2.4",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "react-dropzone": "^14.4.1",
     "react-markdown": "^9.0.1"
+  },
+  "overrides": {
+    "zod": "^4.6.6"
   },
   "devDependencies": {
     "@eslint/eslintrc": "^3.3.3",
     "@eslint/js": "^9.39.2",
     "@types/node": "^26.6.11",
-    "@types/react": "^18.3.28",
-    "@types/react-dom": "^18.3.0",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
     "autoprefixer": "^10.4.24",
     "eslint": "^9.39.2",
-    "eslint-config-next": "^16.1.6",
+    "eslint-config-next": "^16.4.6",
     "postcss": "^8.4.39",
     "tailwindcss": "^3.4.4",
     "typescript": "^5.5.3"

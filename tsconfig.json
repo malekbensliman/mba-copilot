@@ -38,6 +38,8 @@
   "exclude": [
     "node_modules",
     "api",
-    "venv"
+    "venv",
+    ".claude",
+    ".superpowers"
   ]
 }

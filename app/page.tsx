@@ -138,11 +138,16 @@ export default function Home() {
 
   // Load settings on mount
   useEffect(() => {
+    // localStorage only exists in the browser, so it can't seed the initial
+    // (server-rendered) state; syncing it in once after mount is intended.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setSettings(loadSettings());
   }, []);
 
   // Fetch documents on mount
   useEffect(() => {
+    // fetchDocuments only sets state after its fetch resolves (async).
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     fetchDocuments();
   }, [fetchDocuments]);
 
@@ -646,7 +651,6 @@ export default function Home() {
             <input
               ref={folderInputRef}
               type="file"
-              /* @ts-expect-error webkitdirectory is not in React types */
               webkitdirectory=""
               multiple
               className="hidden"
