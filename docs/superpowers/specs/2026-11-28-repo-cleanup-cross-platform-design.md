@@ -286,3 +286,11 @@ themselves; scripts move them file → tool:
   logs).
 - Defense in depth: permission rules denying `.env` reads, plus a Claude Code hook that blocks
   them (also a good teaching example for piece 2's hooks).
+
+**Risk found during planning — newly created Pinecone indexes.** Pinecone's v10 SDK migration
+notes say indexes created with API version `2026-07` get a document schema and refuse
+vectors-API upserts ("This index has a document schema, so writes must go through the documents
+API"); the notes are inconsistent about whether the deprecated `create_index(dimension=…)` form
+still yields a classic vector index. Existing indexes are unaffected. Piece 1's live check
+optionally probes a fresh index (plan Task 10, Step 5); piece 2's index-creation script — and
+today's README console instructions — must be checked against a freshly created index.
