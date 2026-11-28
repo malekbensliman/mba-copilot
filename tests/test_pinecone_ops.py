@@ -6,8 +6,11 @@ Pinecone or OpenAI services (no API keys are required to run them).
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 from unittest import mock
+
+from pinecone.models.vectors.responses import ListItem, ListResponse
 
 from serverless.backend import index as backend
 
@@ -16,16 +19,18 @@ if TYPE_CHECKING:
 
 # Aliases for annotations inside ``FakeIndex``: its ``list`` method shadows the
 # builtin in the class body, so ``list[str]`` there would subscript the method.
-IdPage = list[str]
-IdPages = list[IdPage]
+# Sequence (read-only, covariant) so tests can pass plain ``list[str]`` pages.
+IdPage = Sequence[str | None]
+IdPages = Sequence[IdPage]
 
 
 class FakeIndex:
     """Minimal stand-in for a Pinecone ``Index`` used by ``delete_document``.
 
-    ``list`` mimics the real client, which returns a generator yielding one
-    list (page) of vector IDs at a time. ``delete`` records every call so tests
-    can assert on the IDs that were requested for deletion.
+    ``list`` mimics the real client (pinecone 10): a generator yielding one
+    ``ListResponse`` page at a time, whose items are ``ListItem`` objects carrying
+    an ``id`` (not bare strings). ``delete`` records every call so tests can
+    assert on the IDs that were requested for deletion.
     """
 
     def __init__(self, pages: IdPages) -> None:
@@ -34,10 +39,11 @@ class FakeIndex:
         self.list_calls: list[dict[str, Any]] = []
         self.delete_calls: list[dict[str, Any]] = []
 
-    def list(self, **kwargs: Any) -> Iterator[IdPage]:
-        """Yield each configured page of IDs, recording the call kwargs."""
+    def list(self, **kwargs: Any) -> Iterator[ListResponse]:
+        """Yield each configured page as a real ``ListResponse``, recording the kwargs."""
         self.list_calls.append(kwargs)
-        yield from self._pages
+        for page in self._pages:
+            yield ListResponse(vectors=[ListItem(id=vector_id) for vector_id in page])
 
     def delete(self, **kwargs: Any) -> dict[str, Any]:
         """Record a delete call and return an empty response like the client."""
@@ -114,3 +120,14 @@ def test_delete_document_batches_large_id_sets() -> None:
     # The concatenation of all batches must equal the full set, in order.
     flattened = [vid for batch in batched_ids for vid in batch]
     assert flattened == all_ids
+
+
+def test_delete_document_skips_items_without_an_id() -> None:
+    """``ListItem.id`` is optional in the SDK; items without one are never deleted."""
+    document_id = "doc_opt_222222"
+    fake = FakeIndex(pages=[[None, f"{document_id}_chunk_0"]])
+
+    with mock.patch.object(backend, "get_pinecone_index", return_value=fake):
+        backend.delete_document(document_id)
+
+    assert fake.delete_calls[0].get("ids") == [f"{document_id}_chunk_0"]

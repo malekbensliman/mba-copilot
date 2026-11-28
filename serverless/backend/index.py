@@ -152,7 +152,8 @@ def get_pinecone_index() -> Index:
         from pinecone import Pinecone
 
         pc = Pinecone(api_key=config.PINECONE_API_KEY)
-        _pinecone_index = pc.Index(config.PINECONE_INDEX)
+        # pc.index() (unlike the pc.Index() alias) is typed to return a REST Index.
+        _pinecone_index = pc.index(config.PINECONE_INDEX)
 
     return _pinecone_index
 
@@ -526,11 +527,11 @@ def delete_document(document_id: str) -> None:
     index = get_pinecone_index()
     prefix = f"{document_id}_"
 
-    # index.list() yields pages (lists) of matching vector IDs and transparently
-    # handles pagination tokens for us.
+    # index.list() yields one ListResponse page at a time (following pagination
+    # tokens for us); each item is a ListItem carrying the vector's ``id``.
     ids_to_delete: list[str] = []
     for page in index.list(prefix=prefix):
-        ids_to_delete.extend(page)
+        ids_to_delete.extend(item.id for item in page if item.id)
 
     if not ids_to_delete:
         return
@@ -986,7 +987,8 @@ async def diagnostics() -> dict[str, Any]:
             from pinecone import Pinecone
 
             pc = Pinecone(api_key=config.PINECONE_API_KEY)
-            dimension = int(pc.describe_index(config.PINECONE_INDEX).dimension)
+            # None when the index has no single dense vector field (e.g. sparse-only).
+            dimension = pc.indexes.describe(config.PINECONE_INDEX).dimension
             if dimension == config.EMBEDDING_DIMENSIONS:
                 add(
                     f"Pinecone index '{config.PINECONE_INDEX}'",
@@ -994,12 +996,16 @@ async def diagnostics() -> dict[str, Any]:
                     f"Found (dimension {dimension}).",
                 )
             else:
+                found = (
+                    f"Dimension is {dimension}"
+                    if dimension is not None
+                    else "The index has no single vector dimension"
+                )
                 add(
                     f"Pinecone index '{config.PINECONE_INDEX}'",
                     False,
-                    f"Dimension is {dimension}, but this app needs "
-                    f"{config.EMBEDDING_DIMENSIONS}. Recreate the index with "
-                    f"{config.EMBEDDING_DIMENSIONS} dimensions.",
+                    f"{found}, but this app needs {config.EMBEDDING_DIMENSIONS}. "
+                    f"Recreate the index with {config.EMBEDDING_DIMENSIONS} dimensions.",
                 )
         except Exception:
             logger.exception("Pinecone diagnostics check failed")

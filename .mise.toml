@@ -82,8 +82,8 @@ run = "uv run pytest"
 # --- Build & deploy ----------------------------------------------------------
 
 [tasks.requirements]
-description = "Regenerate requirements.txt from pyproject.toml for Vercel"
-run = "uv pip compile pyproject.toml -o requirements.txt"
+description = "Export requirements.txt from uv.lock for Vercel's Python build"
+run = "npm run requirements"
 
 # --- Cleanup -----------------------------------------------------------------
 

@@ -11,7 +11,8 @@
     "start": "next start",
     "lint": "eslint . --ext .js,.jsx,.ts,.tsx",
     "test:js": "node --test \"scripts/**/*.test.mjs\"",
-    "env:push": "node scripts/push-env-to-vercel.mjs"
+    "env:push": "node scripts/push-env-to-vercel.mjs",
+    "requirements": "uv export --format requirements-txt --no-dev --no-hashes --no-emit-project -o requirements.txt"
   },
   "dependencies": {
     "@vercel/blob": "^2.9.0",
