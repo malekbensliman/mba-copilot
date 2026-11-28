@@ -294,3 +294,10 @@ API"); the notes are inconsistent about whether the deprecated `create_index(dim
 still yields a classic vector index. Existing indexes are unaffected. Piece 1's live check
 optionally probes a fresh index (plan Task 10, Step 5); piece 2's index-creation script — and
 today's README console instructions — must be checked against a freshly created index.
+
+**Found during implementation — Next.js writes `AGENTS.md`.** Next 16.4's `next dev`, when it
+detects an AI coding agent, creates/updates `AGENTS.md` with a managed
+`<!-- BEGIN:nextjs-agent-rules -->` block (telling agents to read the bundled Next docs in
+`node_modules/next/dist/docs/` before writing code) and re-adds it if removed; opt out with
+`agentRules: false` in `next.config`. Piece 1 neither commits nor disables it. Piece 2's
+`AGENTS.md` must decide: keep that block (it's useful guidance for students' agents) or opt out.

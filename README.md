@@ -152,7 +152,7 @@ The [Quick Start](#quick-start-for-students) above is written for **students** f
    git clone https://github.com/YOUR_USERNAME/mba-copilot.git
    cd mba-copilot
    ```
-3. **Set up local development** — follow [Local Development](#local-development) below to install the pinned tools (mise + uv), create a `.env`, and run `mise run dev-all` to verify everything works locally.
+3. **Set up local development** — follow [Local Development](#local-development) below to install Node + uv (Windows or macOS), create a `.env`, and run `npm run dev:all` to verify everything works locally.
 4. **Customize** as needed — see [Customization](#customization) for the AI model, system prompt, RAG settings, and colors.
 5. **Deploy your own copy** — follow the student [Quick Start](#quick-start-for-students) from Step 5 onward to put your customized version on Vercel.
 6. **Distribute** — share your fork's URL with students; they fork yours and follow the Quick Start.
@@ -169,51 +169,61 @@ If you provide a shared OpenAI endpoint (e.g. Columbia's `cbsai.business.columbi
 
 ### Prerequisites
 
-- <a href="https://mise.jdx.dev/" target="_blank">mise</a> — manages the pinned Python (3.12.2) and Node (20) versions and loads `.env`
-- <a href="https://docs.astral.sh/uv/" target="_blank">uv</a> — Python dependencies and virtualenv
+Works on **Windows and macOS**. You need two tools:
+
+- <a href="https://nodejs.org/" target="_blank">Node.js 26</a> (the current LTS) — runs the Next.js frontend and the project scripts
+- <a href="https://docs.astral.sh/uv/" target="_blank">uv</a> — installs Python 3.12 and the backend's dependencies for you
+
+```bash
+# macOS (Homebrew)
+brew install node uv
+```
+
+```powershell
+# Windows (PowerShell)
+winget install OpenJS.NodeJS.LTS
+powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
+```
+
+<a href="https://mise.jdx.dev/" target="_blank">mise</a> is optional: it pins the same versions, auto-loads `.env`, and `mise run <task>` mirrors every npm script below.
 
 ### Quick Start
 
 ```bash
-# Install the pinned tool versions (Python 3.12.2, Node 20)
-mise install
+# One-time setup: installs Node packages, then Python 3.12 + backend deps (via uv)
+npm run setup
 
-# One-time setup (creates the uv venv, installs Python + Node deps)
-mise run setup
+# Create your .env from the template, then fill in the values
+cp .env.example .env        # Windows (PowerShell): Copy-Item .env.example .env
 
-# Start both servers (frontend on :3000, backend on :8000)
-mise run dev-all
+# Start both servers (frontend on :3000, backend on :8000); Ctrl+C stops both
+npm run dev:all
 ```
 
-Or run them separately:
+Or run them separately, in two terminals: `npm run dev:api` (backend) and `npm run dev` (frontend).
 
-```bash
-# Terminal 1: Backend
-mise run dev-api
-
-# Terminal 2: Frontend
-mise run dev
-```
+> **Large uploads locally:** files over 4 MB go through Vercel Blob, so they need Blob credentials on your machine — run `npx vercel link`, then `npx vercel env pull` (writes short-lived credentials to `.env.local`), or add a `BLOB_READ_WRITE_TOKEN` to `.env`. Smaller files work without it.
 
 ### Tasks
 
-`mise tasks` lists everything. The common ones:
+The same commands work in PowerShell and in macOS/Linux shells:
 
 ```bash
-mise run setup        # Install Python (uv) + Node (npm) dependencies
-mise run dev-all      # Start frontend (:3000) and backend (:8000) together
-mise run dev          # Frontend only (Next.js)
-mise run dev-api      # Backend only (FastAPI)
-mise run build        # Build the Next.js app for production
-mise run format       # Format Python with ruff
-mise run lint         # Lint Python (ruff + ty) and TypeScript (eslint)
-mise run typecheck    # Type-check the backend with ty
-mise run check        # Read-only: format-check + lint + types
-mise run test         # Run the Python test suite (pytest)
-mise run requirements # Regenerate requirements.txt for Vercel after dep changes
-mise run clean        # Remove build artifacts and caches
-mise run nuke         # Full reset (removes venv + node_modules)
+npm run setup         # Install Node (npm) + Python (uv) dependencies
+npm run dev:all       # Start frontend (:3000) and backend (:8000) together
+npm run dev           # Frontend only (Next.js)
+npm run dev:api       # Backend only (FastAPI)
+npm run build         # Build the Next.js app for production
+npm test              # Python tests (pytest) + script tests (node --test)
+npm run lint          # Lint TypeScript (eslint)
+npm run smoke         # Start both servers, check they answer, then stop them
+npm run requirements  # Export requirements.txt from uv.lock for Vercel (after dep changes)
+npm run env:push      # Push .env values to your linked Vercel project (prints names only)
+npm run clean         # Remove build artifacts and caches
+npm run nuke          # Full reset (removes .venv + node_modules), then run npm run setup
 ```
+
+Python formatting and type checks run through uv: `uv run ruff format .`, `uv run ruff check .`, `uv run ty check` (or `mise run format` / `mise run check`).
 
 ### How Local Development Works
 
@@ -247,7 +257,7 @@ In development the Next.js `/api/backend/*` route verifies the session and forwa
 
 | Variable           | Required | Description                                                                                  |
 | ------------------ | -------- | -------------------------------------------------------------------------------------------- |
-| `AUTH_SECRET`      | Yes      | Server-side key that signs login sessions (web: `generate-secret.vercel.app/32`, or `openssl rand -base64 32`) |
+| `AUTH_SECRET`      | Yes      | Server-side key that signs login sessions (web: `generate-secret.vercel.app/32`, or any OS: `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`) |
 | `AUTH_PASSWORD`    | Yes      | Password for accessing the app                                                               |
 | `OPENAI_API_KEY`   | Yes      | Your OpenAI API key (from OpenAI or instructor)                                              |
 | `OPENAI_BASE_URL`  | Yes      | OpenAI endpoint: `https://api.openai.com/v1` or `https://cbsai.business.columbia.edu/api/v1` |
@@ -270,13 +280,14 @@ mba-copilot/
 │   ├── api/backend/[...path]/ # Authenticated proxy to the Python backend
 │   ├── api/upload-chunk/     # Chunked large-file upload
 │   └── types.ts              # TypeScript types
-├── lib/backend.ts            # Proxy helpers (internal-auth token, backend URL)
+├── lib/                      # Shared helpers: backend proxy headers, Blob signed links (+ tests)
+├── scripts/                  # Cross-platform dev scripts: clean, smoke test, env:push (+ tests)
 ├── auth.ts, proxy.ts         # NextAuth (proxy.ts is Next 16's renamed middleware)
 ├── tests/                    # Python tests (pytest)
-├── .mise.toml                # Tool versions (uv, Node) + .env loading
+├── .mise.toml                # Optional: tool versions + .env loading; tasks mirror npm scripts
 ├── pyproject.toml            # Python dependencies (uv)
-├── requirements.txt          # Generated from pyproject.toml for Vercel's Python build
-├── package.json              # Node dependencies
+├── requirements.txt          # Exported from uv.lock for Vercel's Python build (npm run requirements)
+├── package.json              # Node dependencies + the cross-platform npm scripts
 ├── vercel.json               # Vercel config (routes /backend/* to Python)
 ├── .env.example              # Environment template
 └── README.md
@@ -336,28 +347,22 @@ colors: {
 
 ### Local Development Issues
 
-**"mise: command not found" or wrong Python/Node version**
+**"node" or "uv" not found, or the wrong Node version**
 
-```bash
-# macOS
-brew install mise
-# Add to ~/.zshrc:  eval "$(mise activate zsh)"
-
-# Then, in the project, install the pinned versions:
-mise install   # Python 3.12.2 + Node 20
-```
+- Install Node 26 (LTS) and uv — see [Prerequisites](#prerequisites) — then open a new terminal so your `PATH` picks them up.
+- Using mise instead? `mise install` installs the pinned versions.
 
 **"Cannot connect to backend"**
 
-- Make sure you ran `mise run dev-all` or `mise run dev-api`
-- Check that port 8000 is not in use: `lsof -i :8000`
+- Make sure you ran `npm run dev:all` or `npm run dev:api`
+- Check that port 8000 is free: `lsof -i :8000` (macOS) or `netstat -ano | findstr :8000` (Windows)
 - Verify `.env` exists with valid API keys
 
 **"Module not found" in Python**
 
 ```bash
-mise run nuke
-mise run setup
+npm run nuke
+npm run setup
 ```
 
 **"CORS error"**
