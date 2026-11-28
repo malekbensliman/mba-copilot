@@ -12,7 +12,7 @@
 
 [tools]
 uv = "latest"
-node = "20"
+node = "26"
 
 [settings]
 # Create the uv virtualenv if missing, then auto-source it on entering the dir.
