@@ -9,7 +9,9 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint . --ext .js,.jsx,.ts,.tsx"
+    "lint": "eslint . --ext .js,.jsx,.ts,.tsx",
+    "test:js": "node --test \"scripts/**/*.test.mjs\"",
+    "env:push": "node scripts/push-env-to-vercel.mjs"
   },
   "dependencies": {
     "@vercel/blob": "^2.4.0",
