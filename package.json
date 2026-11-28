@@ -6,13 +6,21 @@
     "node": "26.x"
   },
   "scripts": {
+    "setup": "npm install && uv sync",
     "dev": "next dev",
+    "dev:api": "uv run uvicorn serverless.backend.index:app --reload --port 8000",
+    "dev:all": "concurrently -k -n web,api -c cyan,magenta \"npm:dev\" \"npm:dev:api\"",
     "build": "next build",
     "start": "next start",
     "lint": "eslint . --ext .js,.jsx,.ts,.tsx",
+    "test": "npm run test:py && npm run test:js",
+    "test:py": "uv run pytest",
     "test:js": "node --test \"scripts/**/*.test.mjs\"",
+    "smoke": "node scripts/smoke-dev.mjs",
+    "requirements": "uv export --format requirements-txt --no-dev --no-hashes --no-emit-project -o requirements.txt",
     "env:push": "node scripts/push-env-to-vercel.mjs",
-    "requirements": "uv export --format requirements-txt --no-dev --no-hashes --no-emit-project -o requirements.txt"
+    "clean": "node scripts/clean.mjs",
+    "nuke": "node scripts/clean.mjs --all"
   },
   "dependencies": {
     "@vercel/blob": "^2.9.0",
@@ -35,6 +43,7 @@
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "autoprefixer": "^10.4.24",
+    "concurrently": "^10.0.7",
     "eslint": "^9.39.2",
     "eslint-config-next": "^16.4.6",
     "postcss": "^8.4.39",
