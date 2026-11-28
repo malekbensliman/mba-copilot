@@ -6,8 +6,8 @@ on:
   pull_request:
 
 jobs:
-  backend:
-    name: Backend (Python)
+  checks:
+    name: Checks (lint, types, requirements)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -17,26 +17,59 @@ jobs:
         with:
           enable-cache: true
 
-      - name: Install dependencies
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "26"
+          cache: npm
+
+      - name: Install Python dependencies
         run: uv sync
 
       - name: Ruff format check
-        run: uv run ruff format --check serverless/ tests/
+        run: uv run ruff format --check .
 
       - name: Ruff lint
-        run: uv run ruff check serverless/ tests/
+        run: uv run ruff check .
 
       - name: Type check (ty)
         run: uv run ty check
 
-      - name: Tests
-        run: uv run pytest
+      # Vercel's Python build installs from requirements.txt, so it must match uv.lock.
+      - name: requirements.txt matches uv.lock
+        run: |
+          npm run requirements
+          git diff --exit-code requirements.txt
 
-  frontend:
-    name: Frontend (Next.js)
-    runs-on: ubuntu-latest
+      - name: Install Node dependencies
+        run: npm ci
+
+      - name: ESLint
+        run: npm run lint
+
+  platforms:
+    name: Test, build & smoke (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    # Placeholder values: the app uses lazy clients, so building and booting the
+    # dev servers never call these services. Real values are set in Vercel.
+    env:
+      AUTH_SECRET: ci-placeholder-secret
+      AUTH_PASSWORD: ci
+      OPENAI_API_KEY: sk-ci-placeholder
+      OPENAI_BASE_URL: https://api.openai.com/v1
+      PINECONE_API_KEY: ci-placeholder
+      PINECONE_INDEX: ci
     steps:
       - uses: actions/checkout@v4
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v10.3.0
+        with:
+          enable-cache: true
 
       - name: Set up Node
         uses: actions/setup-node@v4
@@ -45,19 +78,15 @@ jobs:
           cache: npm
 
       - name: Install dependencies
-        run: npm ci
+        run: |
+          npm ci
+          uv sync
 
-      - name: Lint
-        run: npm run lint
+      - name: Tests (pytest + node --test)
+        run: npm test
 
       - name: Build
         run: npm run build
-        # Placeholder values: the app uses lazy clients, so the build never
-        # calls these services. Real values are set per-deployment in Vercel.
-        env:
-          AUTH_SECRET: ci-placeholder-secret
-          AUTH_PASSWORD: ci
-          OPENAI_API_KEY: sk-ci-placeholder
-          OPENAI_BASE_URL: https://api.openai.com/v1
-          PINECONE_API_KEY: ci-placeholder
-          PINECONE_INDEX: ci
+
+      - name: Smoke-run both dev servers
+        run: npm run smoke
