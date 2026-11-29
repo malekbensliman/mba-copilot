@@ -39,6 +39,7 @@ import {
   retrievalScope,
   scopeLabel,
 } from '@/lib/selection';
+import { FOLDERS_KEY, type DocMove } from '@/lib/tree-moves';
 
 // Chunks embedded per /embed-batch request. A whole batch's text stays well
 // under Vercel's 4.5MB body limit, and each request finishes well under the
@@ -76,13 +77,24 @@ async function embedInBatches(
   }
 }
 
-/** The documents the student unticked on an earlier visit (browser only). */
-function readDeselected(): string[] {
+/** A list of strings kept in this browser's localStorage, or [] when missing or invalid. */
+function readStoredList(key: string): string[] {
   try {
-    const parsed: unknown = JSON.parse(localStorage.getItem(DESELECTED_KEY) ?? '[]');
-    return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string') : [];
+    const parsed: unknown = JSON.parse(localStorage.getItem(key) ?? '[]');
+    return Array.isArray(parsed)
+      ? parsed.filter((item): item is string => typeof item === 'string' && item.length > 0)
+      : [];
   } catch {
     return [];
+  }
+}
+
+/** Store a list of strings in localStorage; storage can be unavailable (private mode, quota). */
+function writeStoredList(key: string, list: string[]): void {
+  try {
+    localStorage.setItem(key, JSON.stringify(list));
+  } catch {
+    // The change still applies for this visit.
   }
 }
 
@@ -92,6 +104,8 @@ export default function Home() {
   const [isLoading, setIsLoading] = useState(false);
   const [documents, setDocuments] = useState<Document[]>([]);
   const [selectedDocIds, setSelectedDocIds] = useState<string[]>([]);
+  // Folders the student created that hold no documents yet (kept in this browser).
+  const [folders, setFolders] = useState<string[]>([]);
   const [isUploading, setIsUploading] = useState(false);
   const [uploadStatus, setUploadStatus] = useState<string | null>(null);
   // Why the last upload failed. Unlike `error`, it stays until dismissed: the fix it
@@ -151,19 +165,20 @@ export default function Home() {
         const docs = data.documents || [];
         setDocuments(docs);
         // Tick every document except the ones the student unticked on an earlier visit.
-        setSelectedDocIds(restoreSelection(docs.map((d) => d.id), readDeselected()));
+        setSelectedDocIds(restoreSelection(docs.map((d) => d.id), readStoredList(DESELECTED_KEY)));
       }
     } catch (err) {
       console.error('Failed to fetch documents:', err);
     }
   }, []);
 
-  // Load settings on mount
+  // Load settings and the student's empty folders on mount
   useEffect(() => {
     // localStorage only exists in the browser, so it can't seed the initial
     // (server-rendered) state; syncing it in once after mount is intended.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setSettings(loadSettings());
+    setFolders(readStoredList(FOLDERS_KEY));
   }, []);
 
   // Fetch documents on mount
@@ -534,11 +549,44 @@ export default function Home() {
   // can't wipe the stored list.
   const changeSelection = (ids: string[]) => {
     setSelectedDocIds(ids);
+    writeStoredList(DESELECTED_KEY, deselectedOf(documents.map((d) => d.id), ids));
+  };
+
+  const changeFolders = (paths: string[]) => {
+    setFolders(paths);
+    writeStoredList(FOLDERS_KEY, paths);
+  };
+
+  // Save new paths for documents (moves between folders, folder renames). Resolves to a
+  // message for the student when something didn't move, or null once all of it did.
+  const moveDocuments = async (moves: DocMove[]): Promise<string | null> => {
     try {
-      const unticked = deselectedOf(documents.map((d) => d.id), ids);
-      localStorage.setItem(DESELECTED_KEY, JSON.stringify(unticked));
+      const res = await fetch('/api/backend/documents/move', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ moves }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        return `${data.detail || data.error || 'Moving failed.'} Reload the page to see where your documents are.`;
+      }
+      const moved: string[] = data.moved ?? [];
+      const newPaths = new Map(
+        moves.filter((m) => moved.includes(m.document_id)).map((m) => [m.document_id, m.filename]),
+      );
+      // Optimistic, like uploads and deletes: Pinecone applies the change asynchronously.
+      setDocuments((prev) =>
+        prev.map((d) => {
+          const filename = newPaths.get(d.id);
+          return filename ? { ...d, filename } : d;
+        }),
+      );
+      const missing: string[] = data.not_found ?? [];
+      return missing.length > 0
+        ? `${missing.length} document${missing.length === 1 ? ' was' : 's were'} not found. Reload the page.`
+        : null;
     } catch {
-      // Storage can be unavailable (private mode, quota); the ticks still work this visit.
+      return 'Moving failed. Check your connection, then reload the page to see where your documents are.';
     }
   };
 
@@ -721,18 +769,16 @@ export default function Home() {
 
           {/* Document Tree */}
           <div className="flex-1 overflow-y-auto p-4">
-            {documents.length === 0 ? (
-              <p className="text-sm text-slate-400 text-center py-4">
-                No documents yet. Upload some to get started!
-              </p>
-            ) : (
-              <DocumentTree
-                documents={documents}
-                selectedIds={selectedDocIds}
-                onSelectionChange={changeSelection}
-                onDelete={deleteDocument}
-              />
-            )}
+            {/* Always shown, so a student can create folders before uploading anything */}
+            <DocumentTree
+              documents={documents}
+              selectedIds={selectedDocIds}
+              onSelectionChange={changeSelection}
+              onDelete={deleteDocument}
+              folders={folders}
+              onFoldersChange={changeFolders}
+              onMove={moveDocuments}
+            />
           </div>
 
           {/* Resize Handle */}

@@ -22,6 +22,9 @@ export interface DocRef {
   filename: string;
 }
 
+/** localStorage key holding the empty folders the student created (browser only). */
+export const FOLDERS_KEY = 'mba-copilot:folders';
+
 const MAX_FOLDER_NAME = 100;
 
 /** Why a folder name can't be used, or null when it can. */
@@ -36,10 +39,14 @@ export function folderNameError(name: string): string | null {
   return null;
 }
 
-const baseName = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
-const parentOf = (path: string): string =>
+/** The last segment of a path: a document's or folder's own name. */
+export const baseName = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
+/** The folder a path sits in (`''` is the top level). */
+export const parentOf = (path: string): string =>
   path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
-const join = (folder: string, name: string): string => (folder ? `${folder}/${name}` : name);
+/** A path inside `folder` (`''` is the top level). */
+export const joinPath = (folder: string, name: string): string =>
+  folder ? `${folder}/${name}` : name;
 /** True when `path` is somewhere inside `folder` ("Week 10/x" is not inside "Week 1"). */
 const isInside = (path: string, folder: string): boolean => path.startsWith(`${folder}/`);
 
@@ -85,7 +92,7 @@ export function planMoveDocument(
 ): MovePlan {
   const doc = docs.find((d) => d.id === documentId);
   if (!doc) return { moves: [] };
-  return finish(docs, new Map([[doc.id, join(targetFolder, baseName(doc.filename))]]));
+  return finish(docs, new Map([[doc.id, joinPath(targetFolder, baseName(doc.filename))]]));
 }
 
 /** Move a folder, with everything inside it, into `targetFolder` (`''` is the top level). */
@@ -97,7 +104,7 @@ export function planMoveFolder(
   if (targetFolder === folderPath || isInside(targetFolder, folderPath)) {
     return { error: "A folder can't be moved into itself." };
   }
-  const newFolder = join(targetFolder, baseName(folderPath));
+  const newFolder = joinPath(targetFolder, baseName(folderPath));
   return finish(docs, rebaseDocuments(docs, folderPath, newFolder));
 }
 
@@ -109,7 +116,7 @@ export function planRenameFolder(
 ): MovePlan {
   const problem = folderNameError(newName);
   if (problem) return { error: problem };
-  const newFolder = join(parentOf(folderPath), newName.trim());
+  const newFolder = joinPath(parentOf(folderPath), newName.trim());
   return finish(docs, rebaseDocuments(docs, folderPath, newFolder));
 }
 
