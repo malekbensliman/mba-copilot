@@ -132,6 +132,15 @@ Once deployed, Vercel automatically redeploys your app whenever you push changes
 3. Vercel automatically detects the changes and redeploys (takes 2-3 minutes)
 4. You'll get a notification when the new version is live
 
+**To get updates from the course repo** (fixes and new features):
+
+1. Open your fork on GitHub.
+2. Click **Sync fork**, then **Update branch**.
+3. Vercel redeploys automatically, as above.
+
+If GitHub reports conflicts, one of your edits overlaps the update. Choose **Open pull request** to
+resolve them, not **Discard commits**, which deletes your edits.
+
 **To disable auto-deploy:**
 
 1. Go to your Vercel project dashboard

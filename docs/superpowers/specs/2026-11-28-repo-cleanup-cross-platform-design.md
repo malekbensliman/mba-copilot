@@ -294,6 +294,10 @@ API"); the notes are inconsistent about whether the deprecated `create_index(dim
 still yields a classic vector index. Existing indexes are unaffected. Piece 1's live check
 optionally probes a fresh index (plan Task 10, Step 5); piece 2's index-creation script — and
 today's README console instructions — must be checked against a freshly created index.
+*Probed 2026-11-28:* an index created with pinecone 10.3's `pc.indexes.create(name,
+dimension=1024, metric="cosine", spec=ServerlessSpec("aws", "us-east-1"))` accepted this app's
+upserts, queries and deletes (`npm run check:live -- --fresh-index`), so a setup script can use
+that call. An index made in the Pinecone console is still unchecked.
 
 **Found during implementation — Next.js writes `AGENTS.md`.** Next 16.4's `next dev`, when it
 detects an AI coding agent, creates/updates `AGENTS.md` with a managed
@@ -323,3 +327,26 @@ project. Piece 2 must reconcile:
   plugin per-repo (dotfiles context-cost rule); Malek's runs at `--scope local`.
 - Check on Windows (PowerShell) and with Codex: the global install, `npx plugins add` (does it
   support Codex?), and the MCP OAuth step.
+
+**Reminded 2026-11-28 — students start from a fork.** Each student forks the course repo (README
+Step 2) and imports the fork into Vercel (Step 5). Their agent therefore works in a clone of their
+own fork, and their Vercel project is Git-connected: pushes to the fork's `main` deploy to
+production, other branches to preview. Piece 2 must account for:
+- Linking: the setup skill links the clone to the project the student imported (`vercel link
+  --project <name>`), never a second one. If the agent creates the project itself, it connects
+  the fork (`vercel git connect`); a project's first CLI deploy goes to production.
+- Order: env vars reach only new deployments, so `npm run env:push` is followed by a redeploy (or
+  runs before the first deploy); it replaces the paste step of the import screen.
+- Updates reach a fork only when the student syncs it (GitHub → Sync fork, or `gh repo sync`),
+  which redeploys. README Step 9 says so from piece 1 on: this merge's Node 26 fix needs it.
+- A fork of a public repo is public: `.env*` and `.vercel/` stay git-ignored, and agents never
+  commit or push them.
+- Everything committed ships into every fork and every student's agent context: `CLAUDE.md`
+  (maintainer-facing, its "Active work" points to this plan), the `docs/superpowers/` specs and
+  plans (whose tasks create and delete Vercel resources), `.claude/settings.json`. Piece 2
+  decides what students' agents read (`AGENTS.md`) and keeps maintainer plans from steering them.
+- Imported projects start with Vercel Authentication on. README Step 6 has students turn it off;
+  the setup skill can check it (`vercel project protection <project>`) instead of trusting it.
+- GitHub Actions stay off in a fork until the student enables them, so CI is an upstream check.
+- Piece 1's evidence for the fork path: the CLI test deploy built from the tracked files (plus
+  tool caches the build ignores), and PR #19's Vercel preview is the Git build a fork uses.

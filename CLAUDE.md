@@ -74,7 +74,9 @@ Connecting a Blob store adds `BLOB_STORE_ID` / `VERCEL_OIDC_TOKEN` automatically
 
 - **Students:** browser-only — fork the repo, create the Pinecone index (1024 dims),
   web-generate `AUTH_SECRET`, fill + paste `.env` into Vercel, deploy. Doing the setup
-  themselves is intentional — it's part of the course.
+  themselves is intentional — it's part of the course. Course updates reach a fork only when
+  the student syncs it (GitHub → **Sync fork**), which redeploys; everything committed here
+  ships into every fork.
 - **Maintainers/instructors:** terminal OK — Node + uv (mise optional) local dev.
 
 ## Active work
