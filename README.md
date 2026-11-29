@@ -217,6 +217,7 @@ npm run build         # Build the Next.js app for production
 npm test              # Python tests (pytest) + script tests (node --test)
 npm run lint          # Lint TypeScript (eslint)
 npm run smoke         # Start both servers, check they answer, then stop them
+npm run check:live    # Live check with your .env: one chat call + a throwaway vector in Pinecone
 npm run requirements  # Export requirements.txt from uv.lock for Vercel (after dep changes)
 npm run env:push      # Push .env values to your linked Vercel project (prints names only)
 npm run clean         # Remove build artifacts and caches

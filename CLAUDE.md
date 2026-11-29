@@ -25,6 +25,9 @@ Needs only **Node 26** + **uv**. `npm run <script>` is the cross-platform entry 
 - `npm run setup` — install everything · `npm run dev:all` — both servers · `npm run dev` / `npm run dev:api`
 - `npm test` — pytest + `node --test` · `npm run lint` — eslint · `mise run check` — ruff + ty
 - `npm run smoke` — boot both dev servers, check they answer, stop them (CI runs it on 3 OSes)
+- `npm run check:live` — real chat call + a throwaway vector written, found and deleted in
+  Pinecone, using `.env` (prints PASS/FAIL and exception types only); `-- --fresh-index` probes
+  a temporary new index
 - `npm run requirements` — export `requirements.txt` from `uv.lock` **for Vercel's Python
   build**. Run after any dependency change; CI fails if it drifts from the lock.
 - `npm run env:push` — push `.env` values to the linked Vercel project via `vercel env add`

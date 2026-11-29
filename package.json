@@ -17,6 +17,7 @@
     "test:py": "uv run pytest",
     "test:js": "node --test \"lib/**/*.test.ts\" \"scripts/**/*.test.mjs\"",
     "smoke": "node scripts/smoke-dev.mjs",
+    "check:live": "uv run --env-file .env python scripts/live_check.py",
     "requirements": "uv export --format requirements-txt --no-dev --no-hashes --no-emit-project -o requirements.txt",
     "env:push": "node scripts/push-env-to-vercel.mjs",
     "clean": "node scripts/clean.mjs",

@@ -51,6 +51,10 @@ run = "npm run build"
 description = "Start both dev servers, check they answer, then stop them"
 run = "npm run smoke"
 
+[tasks.live-check]
+description = "Live check (uses .env): one chat call, then a throwaway vector written, found and deleted in Pinecone"
+run = "npm run check:live"
+
 # --- Code quality -------------------------------------------------------------
 
 [tasks.format]
