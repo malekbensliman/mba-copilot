@@ -15,6 +15,7 @@ import string
 import time
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Annotated, Any, cast
+from urllib.parse import urlparse
 
 import fitz  # PyMuPDF
 import tiktoken
@@ -875,6 +876,12 @@ async def extract(
         raise HTTPException(status_code=500, detail="Failed to extract the document.") from e
 
 
+def _is_vercel_blob_url(url: str) -> bool:
+    """Return True for an https URL on a Vercel Blob host (``*.blob.vercel-storage.com``)."""
+    parsed = urlparse(url)
+    return parsed.scheme == "https" and (parsed.hostname or "").endswith(".blob.vercel-storage.com")
+
+
 @app.post("/extract-from-urls")
 async def extract_from_urls(request: dict[str, Any]) -> dict[str, Any]:
     """Phase 1 of batched upload for large files uploaded as blob parts.
@@ -888,19 +895,20 @@ async def extract_from_urls(request: dict[str, Any]) -> dict[str, Any]:
 
         if not urls or not filename:
             raise HTTPException(status_code=400, detail="Missing urls or filename")
+        # Only ever fetch Vercel Blob URLs, checked before any request is made.
+        if not isinstance(urls, list) or not all(
+            isinstance(url, str) and _is_vercel_blob_url(url) for url in urls
+        ):
+            raise HTTPException(status_code=400, detail="Invalid upload part URL")
 
         import asyncio
 
         import httpx
 
-        # Private Blob reads are authenticated with the store token, which Vercel
-        # injects as BLOB_READ_WRITE_TOKEN when the store is connected to the
-        # project. Without it, the parts return 401 and raise_for_status fails.
-        blob_token = os.environ.get("BLOB_READ_WRITE_TOKEN")
-        headers = {"Authorization": f"Bearer {blob_token}"} if blob_token else {}
-
+        # The parts arrive as short-lived signed GET links (presigned by the Next
+        # upload route), so no Blob credential is needed here and none is read.
         async with httpx.AsyncClient(timeout=300.0) as client:
-            responses = await asyncio.gather(*[client.get(url, headers=headers) for url in urls])
+            responses = await asyncio.gather(*[client.get(url) for url in urls])
         for resp in responses:
             resp.raise_for_status()
 
@@ -1016,14 +1024,19 @@ async def diagnostics() -> dict[str, Any]:
                 "the index name matches PINECONE_INDEX.",
             )
 
-    blob_token = os.environ.get("BLOB_READ_WRITE_TOKEN")
+    # A store connected in the dashboard adds BLOB_STORE_ID (keyless OIDC); one
+    # created with the CLI adds BLOB_READ_WRITE_TOKEN. Either works: only the Next
+    # upload route uses the credential, through the Blob SDK.
+    blob_connected = bool(
+        os.environ.get("BLOB_STORE_ID") or os.environ.get("BLOB_READ_WRITE_TOKEN")
+    )
     add(
         "Vercel Blob storage",
-        bool(blob_token),
+        blob_connected,
         "Connected."
-        if blob_token
-        else "BLOB_READ_WRITE_TOKEN is not set. Create a Private Blob store and "
-        "connect it — required to upload files larger than 4 MB.",
+        if blob_connected
+        else "No Blob store is connected. In Vercel → Storage, create a Private Blob store, "
+        "connect it to this project, then redeploy (required for files larger than 4 MB).",
     )
 
     return {"ok": all(c["ok"] for c in checks), "checks": checks}
