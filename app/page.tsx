@@ -106,6 +106,9 @@ export default function Home() {
   const [selectedDocIds, setSelectedDocIds] = useState<string[]>([]);
   // Folders the student created that hold no documents yet (kept in this browser).
   const [folders, setFolders] = useState<string[]>([]);
+  // Questions wait for the document list: until it loads, the ticks can't be honoured.
+  const [documentsLoaded, setDocumentsLoaded] = useState(false);
+  const [documentsError, setDocumentsError] = useState<string | null>(null);
   const [isUploading, setIsUploading] = useState(false);
   const [uploadStatus, setUploadStatus] = useState<string | null>(null);
   // Why the last upload failed. Unlike `error`, it stays until dismissed: the fix it
@@ -166,10 +169,15 @@ export default function Home() {
         setDocuments(docs);
         // Tick every document except the ones the student unticked on an earlier visit.
         setSelectedDocIds(restoreSelection(docs.map((d) => d.id), readStoredList(DESELECTED_KEY)));
+        setDocumentsLoaded(true);
+        setDocumentsError(null);
+        return;
       }
+      console.error('Failed to fetch documents:', res.status);
     } catch (err) {
       console.error('Failed to fetch documents:', err);
     }
+    setDocumentsError("Couldn't load your documents. Reload the page to try again.");
   }, []);
 
   // Load settings and the student's empty folders on mount
@@ -214,6 +222,10 @@ export default function Home() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!input.trim() || isLoading) return;
+    // undefined searches every document, [] none, and null means the document list
+    // hasn't loaded, so the ticks can't be honoured yet (see lib/selection.ts).
+    const scope = retrievalScope(selectedDocIds, documents.map((d) => d.id), documentsLoaded);
+    if (scope === null) return;
 
     const userMessage = input.trim();
     setInput('');
@@ -229,8 +241,7 @@ export default function Home() {
           message: userMessage,
           history: messages.map(({ role, content }) => ({ role, content })), // Only send role and content, not sources
           settings: settings,
-          // undefined searches every document and [] none (see lib/selection.ts).
-          document_ids: retrievalScope(selectedDocIds, documents.map((d) => d.id)),
+          document_ids: scope,
         }),
       });
 
@@ -611,7 +622,7 @@ export default function Home() {
     'What are the practical applications mentioned?',
   ];
 
-  const searchScope = scopeLabel(selectedDocIds, documents.map((d) => d.id));
+  const searchScope = scopeLabel(selectedDocIds, documents.map((d) => d.id), documentsLoaded);
 
   const handleNewChat = () => {
     if (messages.length > 0 && !confirm('Start a new chat? Current conversation will be cleared.')) {
@@ -973,20 +984,22 @@ export default function Home() {
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
                 placeholder={
-                  documents.length === 0
-                    ? 'Upload documents to get started...'
-                    : searchScope === 'no documents'
-                      ? 'No documents ticked: tick one in the sidebar to search it...'
-                      : `Ask about ${searchScope}...`
+                  !documentsLoaded
+                    ? (documentsError ?? 'Loading your documents...')
+                    : documents.length === 0
+                      ? 'Upload documents to get started...'
+                      : searchScope === 'no documents'
+                        ? 'No documents ticked: tick one in the sidebar to search it...'
+                        : `Ask about ${searchScope}...`
                 }
                 className="flex-1 px-4 py-3 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-columbia-500 focus:border-transparent transition-shadow"
                 disabled={isLoading}
               />
               <button
                 type="submit"
-                disabled={!input.trim() || isLoading}
+                disabled={!input.trim() || isLoading || !documentsLoaded}
                 className="px-4 py-3 bg-columbia-600 text-white rounded-xl hover:bg-columbia-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-                title="Send message"
+                title={documentsLoaded ? 'Send message' : 'Waiting for your documents to load'}
               >
                 <Send className="w-5 h-5" />
               </button>

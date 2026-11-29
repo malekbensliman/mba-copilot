@@ -12,7 +12,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { useMemo, useState, type DragEvent } from 'react';
+import { useMemo, useRef, useState, type DragEvent } from 'react';
 import {
   baseName,
   folderNameError,
@@ -57,6 +57,9 @@ type Editing = { mode: 'create'; parent: string } | { mode: 'rename'; path: stri
 
 /** The top level of the tree, as a folder path. */
 const TOP_LEVEL = '';
+
+/** A private drag type, so dropping on the chat box doesn't paste an ID into it. */
+const DRAG_TYPE = 'application/x-mba-copilot-item';
 
 /** Build the folder tree from the documents' paths plus the student's empty folders. */
 function buildTree(documents: Document[], folders: string[]): TreeNode {
@@ -163,6 +166,9 @@ export default function DocumentTree({
 }: DocumentTreeProps) {
   const [expandedFolders, setExpandedFolders] = useState<Set<string>>(new Set());
   const [editing, setEditing] = useState<Editing | null>(null);
+  // The drag in progress: the ref drives the logic from the very first event, the state
+  // only what's drawn (set a frame later, see startDrag).
+  const draggedRef = useRef<Dragged | null>(null);
   const [dragged, setDragged] = useState<Dragged | null>(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -272,8 +278,13 @@ export default function DocumentTree({
     }
     const from = editing.path;
     const to = joinPath(parentOf(from), name);
+    const plan = planRenameFolder(documents, from, name, folders);
+    if ('error' in plan) {
+      setError(plan.error); // keep the input open, so the name can be fixed
+      return;
+    }
     setEditing(null);
-    if (to !== from) void run(planRenameFolder(documents, from, name), () => followFolder(from, to));
+    if (to !== from) void run(plan, () => followFolder(from, to));
   };
 
   const deleteFolder = async (node: TreeNode) => {
@@ -298,18 +309,29 @@ export default function DocumentTree({
     }
     event.dataTransfer.effectAllowed = 'move';
     // Firefox only starts a drag once some data is set.
-    event.dataTransfer.setData('text/plain', item.kind === 'document' ? item.id : item.path);
-    setDragged(item);
-    setError(null);
+    event.dataTransfer.setData(DRAG_TYPE, item.kind === 'document' ? item.id : item.path);
+    draggedRef.current = item;
+    // Nothing on screen may change during dragstart: Chrome and Safari cancel the drag
+    // when the row has moved out from under the cursor by the time the drag begins.
+    // Draw the drag state on the next frame instead, unless the drag already ended.
+    requestAnimationFrame(() => {
+      if (draggedRef.current === item) setDragged(item);
+    });
   };
 
   const endDrag = () => {
+    draggedRef.current = null;
     setDragged(null);
     setDropTarget(null);
   };
 
+  // Accepting dragenter as well as dragover is what lets Safari drop here.
+  const dragEnter = (event: DragEvent<HTMLDivElement>) => {
+    if (draggedRef.current) event.preventDefault();
+  };
+
   const dragOver = (event: DragEvent<HTMLDivElement>, folderPath: string) => {
-    if (!dragged) return;
+    if (!draggedRef.current) return;
     event.preventDefault(); // allow the drop
     event.dataTransfer.dropEffect = 'move';
     if (dropTarget !== folderPath) setDropTarget(folderPath);
@@ -317,7 +339,7 @@ export default function DocumentTree({
 
   const drop = (event: DragEvent<HTMLDivElement>, folderPath: string) => {
     event.preventDefault();
-    const item = dragged;
+    const item = draggedRef.current;
     endDrag();
     if (!item) return;
     if (item.kind === 'document') {
@@ -326,7 +348,7 @@ export default function DocumentTree({
     }
     const to = joinPath(folderPath, baseName(item.path));
     if (to === item.path) return; // dropped where it already is
-    void run(planMoveFolder(documents, item.path, folderPath), () => {
+    void run(planMoveFolder(documents, item.path, folderPath, folders), () => {
       followFolder(item.path, to);
       expand(folderPath);
     });
@@ -411,6 +433,7 @@ export default function DocumentTree({
             draggable={!busy && !isRenaming}
             onDragStart={(e) => startDrag(e, { kind: 'folder', path: node.path })}
             onDragEnd={endDrag}
+            onDragEnter={dragEnter}
             onDragOver={(e) => dragOver(e, node.path)}
             onDrop={(e) => drop(e, node.path)}
             className={`flex items-center gap-2 px-3 py-2.5 cursor-pointer group transition-colors ${
@@ -517,19 +540,38 @@ export default function DocumentTree({
   // The artificial "My Documents" root isn't shown: its children are the top level.
   return (
     <div className="border-2 border-slate-300 rounded-lg overflow-hidden shadow-sm">
-      <div className="flex items-center justify-between gap-2 px-3 py-2 bg-slate-50 border-b border-slate-200">
-        <span className="text-xs text-slate-500">
-          {isEmpty ? 'Your documents' : 'Drag to move documents and folders'}
-        </span>
-        <button
-          onClick={() => startCreate(TOP_LEVEL)}
-          disabled={busy}
-          className="flex items-center gap-1 text-xs font-medium text-columbia-700 hover:text-columbia-800 disabled:opacity-50"
-          title="New folder"
-        >
-          <FolderPlus className="w-4 h-4" />
-          New folder
-        </button>
+      {/* The header doubles as the "top level" drop target while dragging. It keeps one
+          height either way, so nothing shifts under the cursor. */}
+      <div
+        onDragEnter={dragEnter}
+        onDragOver={(e) => dragOver(e, TOP_LEVEL)}
+        onDrop={(e) => drop(e, TOP_LEVEL)}
+        className={`flex items-center justify-between gap-2 h-9 px-3 border-b ${
+          dragged
+            ? dropTarget === TOP_LEVEL
+              ? 'bg-columbia-100 border-columbia-400 text-columbia-800'
+              : 'bg-columbia-50 border-dashed border-columbia-300 text-columbia-700'
+            : 'bg-slate-50 border-slate-200'
+        }`}
+      >
+        {dragged ? (
+          <span className="flex-1 text-xs text-center">Drop here to move to the top level</span>
+        ) : (
+          <>
+            <span className="text-xs text-slate-500">
+              {isEmpty ? 'Your documents' : 'Drag to move documents and folders'}
+            </span>
+            <button
+              onClick={() => startCreate(TOP_LEVEL)}
+              disabled={busy}
+              className="flex items-center gap-1 text-xs font-medium text-columbia-700 hover:text-columbia-800 disabled:opacity-50"
+              title="New folder"
+            >
+              <FolderPlus className="w-4 h-4" />
+              New folder
+            </button>
+          </>
+        )}
       </div>
       {error && (
         <div role="alert" className="flex items-start gap-2 px-3 py-2 text-xs text-red-700 bg-red-50 border-b border-red-200">
@@ -537,19 +579,6 @@ export default function DocumentTree({
           <button onClick={() => setError(null)} aria-label="Dismiss" title="Dismiss">
             <X className="w-3.5 h-3.5" />
           </button>
-        </div>
-      )}
-      {dragged && (
-        <div
-          onDragOver={(e) => dragOver(e, TOP_LEVEL)}
-          onDrop={(e) => drop(e, TOP_LEVEL)}
-          className={`px-3 py-2 text-xs text-center border-b border-dashed ${
-            dropTarget === TOP_LEVEL
-              ? 'bg-columbia-100 text-columbia-800 border-columbia-400'
-              : 'bg-slate-50 text-slate-500 border-slate-300'
-          }`}
-        >
-          Drop here to move to the top level
         </div>
       )}
       <div className="divide-y divide-slate-100">

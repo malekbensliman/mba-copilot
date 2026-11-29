@@ -45,7 +45,9 @@ Needs only **Node 26** + **uv**. `npm run <script>` is the cross-platform entry 
 
 - **Pinecone serverless does NOT support delete-by-metadata-filter.** Always delete by
   **ID**: chunk IDs are `{document_id}_chunk_{i}`, so list by prefix `{document_id}_` then
-  delete those IDs. Query-by-filter is fine; *delete*-by-filter is not.
+  delete those IDs. Query-by-filter is fine; *delete*-by-filter is not. *Update*-by-filter
+  works (`index.update(filter=…, set_metadata=…)`, asynchronous, returns `matched_records`):
+  moving a document between folders rewrites its `filename` path that way, one call per document.
 - **Vercel free tier: 4.5MB request-body limit; functions max 300s** (Fluid compute).
   Large files upload via chunked Blob upload; document processing is batched from the
   browser so each request stays well under the limit.

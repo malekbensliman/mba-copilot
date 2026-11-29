@@ -82,10 +82,28 @@ test('renaming a folder renames the path of everything inside it', () => {
   });
 });
 
-test('a rename that collides or uses a bad name is refused', () => {
+test('a rename onto an existing folder is refused instead of merging the two', () => {
   assert.deepEqual(planRenameFolder(docs, 'Week 1', 'Week 2'), {
-    error: 'A document named "Case.pdf" is already in "Week 2".',
+    error: 'A folder named "Week 2" is already at the top level.',
   });
+  // An empty folder the student created counts too.
+  assert.deepEqual(planRenameFolder(docs, 'Week 1', 'Drafts', ['Drafts']), {
+    error: 'A folder named "Drafts" is already at the top level.',
+  });
+});
+
+test('a folder move onto a same-named folder is refused instead of merging', () => {
+  const withArchive = [...docs, { id: 'e', filename: 'Archive/Week 1/Old.pdf' }];
+  assert.deepEqual(planMoveFolder(withArchive, 'Week 1', 'Archive'), {
+    error: 'A folder named "Week 1" is already in "Archive".',
+  });
+});
+
+test('renaming a folder to its own name changes nothing', () => {
+  assert.deepEqual(planRenameFolder(docs, 'Week 1', 'Week 1'), { moves: [] });
+});
+
+test('a rename with a bad name is refused', () => {
   assert.deepEqual(planRenameFolder(docs, 'Week 1', 'a/b'), {
     error: 'Folder names can\'t contain "/" or "\\".',
   });

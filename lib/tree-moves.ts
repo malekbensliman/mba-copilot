@@ -49,6 +49,33 @@ export const joinPath = (folder: string, name: string): string =>
   folder ? `${folder}/${name}` : name;
 /** True when `path` is somewhere inside `folder` ("Week 10/x" is not inside "Week 1"). */
 const isInside = (path: string, folder: string): boolean => path.startsWith(`${folder}/`);
+/** "in "Week 1"" or "at the top level", for messages. */
+const where = (folder: string): string => (folder ? `in "${folder}"` : 'at the top level');
+
+/** Every folder that exists: those documents sit in, the empty ones, and their parents. */
+function existingFolders(docs: readonly DocRef[], emptyFolders: readonly string[]): Set<string> {
+  const folders = new Set<string>();
+  const addWithParents = (folder: string) => {
+    for (let path = folder; path && !folders.has(path); path = parentOf(path)) folders.add(path);
+  };
+  docs.forEach((doc) => addWithParents(parentOf(doc.filename)));
+  emptyFolders.forEach(addWithParents);
+  return folders;
+}
+
+/**
+ * Refuse giving a folder a path another folder already has: that would silently merge
+ * the two, which nothing can undo short of moving each document back by hand.
+ */
+function folderTakenError(
+  docs: readonly DocRef[],
+  emptyFolders: readonly string[],
+  folderPath: string,
+  newFolder: string,
+): MovePlan | null {
+  if (newFolder === folderPath || !existingFolders(docs, emptyFolders).has(newFolder)) return null;
+  return { error: `A folder named "${baseName(newFolder)}" is already ${where(parentOf(newFolder))}.` };
+}
 
 /** New paths for every document inside `from`, as if that folder were renamed `to`. */
 function rebaseDocuments(docs: readonly DocRef[], from: string, to: string): Map<string, string> {
@@ -75,9 +102,8 @@ function finish(docs: readonly DocRef[], renamed: Map<string, string>): MovePlan
   const taken = new Set(docs.filter((doc) => !movedIds.has(doc.id)).map((doc) => doc.filename));
   for (const move of moves) {
     if (taken.has(move.filename)) {
-      const folder = parentOf(move.filename);
-      const where = folder ? `in "${folder}"` : 'at the top level';
-      return { error: `A document named "${baseName(move.filename)}" is already ${where}.` };
+      const name = baseName(move.filename);
+      return { error: `A document named "${name}" is already ${where(parentOf(move.filename))}.` };
     }
     taken.add(move.filename);
   }
@@ -95,17 +121,24 @@ export function planMoveDocument(
   return finish(docs, new Map([[doc.id, joinPath(targetFolder, baseName(doc.filename))]]));
 }
 
-/** Move a folder, with everything inside it, into `targetFolder` (`''` is the top level). */
+/**
+ * Move a folder, with everything inside it, into `targetFolder` (`''` is the top level).
+ * `emptyFolders` are the student's empty folders, which count when checking for a clash.
+ */
 export function planMoveFolder(
   docs: readonly DocRef[],
   folderPath: string,
   targetFolder: string,
+  emptyFolders: readonly string[] = [],
 ): MovePlan {
   if (targetFolder === folderPath || isInside(targetFolder, folderPath)) {
     return { error: "A folder can't be moved into itself." };
   }
   const newFolder = joinPath(targetFolder, baseName(folderPath));
-  return finish(docs, rebaseDocuments(docs, folderPath, newFolder));
+  return (
+    folderTakenError(docs, emptyFolders, folderPath, newFolder) ??
+    finish(docs, rebaseDocuments(docs, folderPath, newFolder))
+  );
 }
 
 /** Rename a folder in place; every path inside it follows. */
@@ -113,11 +146,15 @@ export function planRenameFolder(
   docs: readonly DocRef[],
   folderPath: string,
   newName: string,
+  emptyFolders: readonly string[] = [],
 ): MovePlan {
   const problem = folderNameError(newName);
   if (problem) return { error: problem };
   const newFolder = joinPath(parentOf(folderPath), newName.trim());
-  return finish(docs, rebaseDocuments(docs, folderPath, newFolder));
+  return (
+    folderTakenError(docs, emptyFolders, folderPath, newFolder) ??
+    finish(docs, rebaseDocuments(docs, folderPath, newFolder))
+  );
 }
 
 /** The empty-folder list after the folder `from` is renamed or moved to `to`. */
