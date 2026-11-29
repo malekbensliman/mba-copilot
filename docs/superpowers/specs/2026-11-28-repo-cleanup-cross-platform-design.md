@@ -301,3 +301,25 @@ detects an AI coding agent, creates/updates `AGENTS.md` with a managed
 `node_modules/next/dist/docs/` before writing code) and re-adds it if removed; opt out with
 `agentRules: false` in `next.config`. Piece 1 neither commits nor disables it. Piece 2's
 `AGENTS.md` must decide: keep that block (it's useful guidance for students' agents) or opt out.
+
+**Requested 2026-11-28 — students' agents set up Vercel with Vercel's own playbook.** Vercel
+publishes an agent playbook at `https://vercel.com/get-started.md` (the student tells their agent
+"Set up Vercel for me. Fetch https://vercel.com/get-started.md and follow it"). Per machine and
+agent it: installs the CLI globally (`npm install --global vercel@latest`) and signs in
+(`vercel login`, or `vercel signup` — the student does the browser step); installs the Vercel
+plugin (`npx plugins add vercel/vercel-plugin`, standalone skills as fallback) — the same plugin as
+`vercel@claude-plugins-official`, which for Claude Code bundles the Vercel MCP server
+(`https://mcp.vercel.com`, OAuth); and connects MCP (Codex: `codex mcp add vercel --url
+https://mcp.vercel.com`, then `codex mcp login vercel`). It deliberately creates and links no
+project. Piece 2 must reconcile:
+- Order: the playbook is the agent's Vercel onboarding; the repo's setup skill then creates and
+  links the student's project (`vercel link`) and runs `npm run env:push`.
+- The secrets rule above still wins: the plugin and MCP expose env-var tools, so `AGENTS.md` and
+  the setup skill must route env vars through `npm run env:push` only.
+- The plugin's telemetry is on by default (daily ping, random install ID, agent type, names of its
+  own skills; no prompts, commands or paths); `VERCEL_PLUGIN_TELEMETRY=off` disables it. Decide
+  whether to tell students or set it.
+- Scope: the playbook installs at user level — fine for students. Maintainer machines keep the
+  plugin per-repo (dotfiles context-cost rule); Malek's runs at `--scope local`.
+- Check on Windows (PowerShell) and with Codex: the global install, `npx plugins add` (does it
+  support Codex?), and the MCP OAuth step.
