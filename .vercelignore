@@ -1,0 +1,10 @@
+# Files `vercel deploy` (Vercel CLI) must never upload. The CLI uploads everything except
+# its built-in list — which skips .env.local but NOT .env — and this file; it does not read
+# .gitignore. Git-based deployments only contain committed files, so this is about CLI deploys.
+.env
+.env.*
+!.env.example
+
+# Local agent scratch: plan workspaces, and worktrees (full copies of the repo).
+.claude/
+.superpowers/
