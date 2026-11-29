@@ -94,7 +94,7 @@ If your instructor provided access to Columbia's OpenAI endpoint, set in your `.
 3. Open **Settings → Deployment Protection** and disable **Vercel Authentication** (so you can share your app if you wish).
 4. Open the **Deployments** tab → the latest deployment's **⋯** menu → **Redeploy**.
 
-Vercel adds the `BLOB_READ_WRITE_TOKEN` variable automatically. The store **must be Private** — the backend reads upload parts with that token, so your documents are never exposed at a public URL. (If the setup banner flags Blob after you sign in, the store isn't connected yet.)
+Vercel connects the store to your project automatically — there's no token to copy. The store **must be Private**: the app hands the backend short-lived signed links to each upload part, so your documents are never exposed at a public URL. (If the setup banner flags Blob after you sign in, the store isn't connected yet.)
 
 ### Step 7: Sign In
 
@@ -202,7 +202,7 @@ npm run dev:all
 
 Or run them separately, in two terminals: `npm run dev:api` (backend) and `npm run dev` (frontend).
 
-> **Large uploads locally:** files over 4 MB go through Vercel Blob, so they need Blob credentials on your machine — run `npx vercel link`, then `npx vercel env pull` (writes short-lived credentials to `.env.local`), or add a `BLOB_READ_WRITE_TOKEN` to `.env`. Smaller files work without it.
+> **Large uploads locally:** files over 4 MB go through Vercel Blob, so they need Blob credentials on your machine — run `npx vercel link`, then `npx vercel env pull` (writes short-lived credentials to `.env.local`; the store's connection must include the **Development** environment — Storage → your store → Projects), or add a `BLOB_READ_WRITE_TOKEN` to `.env`. Smaller files work without it.
 
 ### Tasks
 

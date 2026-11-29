@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/auth';
-import { backendBase, internalAuthToken } from '@/lib/backend';
+import { backendBase, backendHeaders } from '@/lib/backend';
 
 export const runtime = 'nodejs';
 export const maxDuration = 300;
@@ -11,8 +11,9 @@ export const dynamic = 'force-dynamic';
  *
  * Every backend call from the browser goes through here: we verify the NextAuth
  * session, then forward to the Python function with the shared internal-auth
- * header. Direct hits to /backend/* (which lack the header) are rejected by the
- * backend with a 401, so this is the only authorized path in.
+ * header (see backendHeaders). Direct hits to /backend/* (which lack the
+ * header) are rejected by the backend with a 401, so this is the only
+ * authorized path in.
  */
 async function forward(
   request: NextRequest,
@@ -31,10 +32,7 @@ async function forward(
   try {
     const response = await fetch(target, {
       method,
-      headers: {
-        'Content-Type': request.headers.get('Content-Type') || 'application/json',
-        'X-Internal-Auth': internalAuthToken(),
-      },
+      headers: backendHeaders(request.headers.get('Content-Type') || 'application/json'),
       body,
     });
     const data = await response.json();

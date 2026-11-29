@@ -13,6 +13,22 @@ export function internalAuthToken(): string {
 }
 
 /**
+ * Headers for every request the Next.js layer makes to the Python backend: the
+ * internal-auth token, plus Vercel's protection-bypass secret when the project
+ * has Protection Bypass for Automation on (without it, Deployment Protection
+ * blocks the server's call to its own /backend/* on protected previews).
+ */
+export function backendHeaders(contentType = 'application/json'): Record<string, string> {
+  const headers: Record<string, string> = {
+    'Content-Type': contentType,
+    'X-Internal-Auth': internalAuthToken(),
+  };
+  const bypass = process.env.VERCEL_AUTOMATION_BYPASS_SECRET;
+  if (bypass) headers['x-vercel-protection-bypass'] = bypass;
+  return headers;
+}
+
+/**
  * Base URL of the Python backend: localhost in dev, the deployment's own origin
  * in prod (where vercel.json routes /backend/* to the Python function).
  */

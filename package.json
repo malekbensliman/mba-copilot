@@ -15,7 +15,7 @@
     "lint": "eslint . --ext .js,.jsx,.ts,.tsx",
     "test": "npm run test:py && npm run test:js",
     "test:py": "uv run pytest",
-    "test:js": "node --test \"scripts/**/*.test.mjs\"",
+    "test:js": "node --test \"lib/**/*.test.ts\" \"scripts/**/*.test.mjs\"",
     "smoke": "node scripts/smoke-dev.mjs",
     "requirements": "uv export --format requirements-txt --no-dev --no-hashes --no-emit-project -o requirements.txt",
     "env:push": "node scripts/push-env-to-vercel.mjs",
