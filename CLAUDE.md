@@ -6,7 +6,8 @@ OpenAI + Pinecone keys. Built for a Columbia Business School GenAI course.
 
 ## Stack & layout
 
-- **Frontend:** Next.js 16 (App Router, React 19), Tailwind, NextAuth v5. Code in `app/`.
+- **Frontend:** Next.js 16.4 (App Router, React 19), Tailwind, NextAuth v5. Code in `app/`;
+  small shared helpers in `lib/` (unit-tested with `node --test`).
 - **Backend:** FastAPI, Python 3.12 — single module `serverless/backend/index.py`
   (chunking, embeddings, Pinecone ops, RAG, routes).
 - **Vector DB:** Pinecone **serverless**, index dimension **1024**, cosine
@@ -16,14 +17,23 @@ OpenAI + Pinecone keys. Built for a Columbia Business School GenAI course.
   `vercel.json` routes `/backend/*` to the Python function. `proxy.ts` is Next 16's
   renamed middleware (formerly `middleware.ts`).
 
-## Commands (local dev — for maintainers/instructors; students never touch a terminal)
+## Commands (local dev — works on Windows and macOS)
 
-Tooling: **mise** (tool versions, `.env` loading, and task runner — `mise tasks` lists them) + **uv** (Python deps/venv); Node via mise.
+Needs only **Node 26** + **uv**. `npm run <script>` is the cross-platform entry point;
+**mise** is optional (pins versions, loads `.env`); its tasks wrap the main scripts
+(`mise run dev-all`, `mise run live-check`, …) and add `format` / `check` / `typecheck` (ruff + ty).
 
-- `mise run setup` — install everything · `mise run dev-all` — both servers · `mise run dev` / `mise run dev-api`
-- `mise run lint` — ruff + ty + eslint · `mise run format` — ruff · `mise run test` — pytest
-- `mise run requirements` — regenerate `requirements.txt` from `pyproject.toml` **for Vercel's
-  Python build**. Run after any dependency change, or the deploy ships stale deps.
+- `npm run setup` — install everything · `npm run dev:all` — both servers · `npm run dev` / `npm run dev:api`
+- `npm test` — pytest + `node --test` · `npm run lint` — eslint · `mise run check` — ruff + ty
+- `npm run smoke` — boot both dev servers, check they answer, stop them (CI runs it on 3 OSes)
+- `npm run check:live` — real chat call + a throwaway vector written, found and deleted in
+  Pinecone, using `.env` (prints PASS/FAIL and exception types only); `-- --fresh-index` probes
+  a temporary new index
+- `npm run requirements` — export `requirements.txt` from `uv.lock` **for Vercel's Python
+  build**. Run after any dependency change; CI fails if it drifts from the lock.
+- `npm run env:push` — push `.env` values to the linked Vercel project via `vercel env add`
+  on stdin, printing names only (keeps keys out of an agent's chat).
+- `npm run clean` / `npm run nuke` — remove caches / also `.venv` + `node_modules`.
 
 ## Conventions
 
@@ -36,10 +46,18 @@ Tooling: **mise** (tool versions, `.env` loading, and task runner — `mise task
 - **Pinecone serverless does NOT support delete-by-metadata-filter.** Always delete by
   **ID**: chunk IDs are `{document_id}_chunk_{i}`, so list by prefix `{document_id}_` then
   delete those IDs. Query-by-filter is fine; *delete*-by-filter is not.
-- **Vercel free tier: 4.5MB request-body limit and 60s function cap.** Large files upload
-  via chunked Blob upload; document processing must be batched to stay under 60s.
-- **Vercel Blob must be private** (signed read for the backend) — never expose student
-  documents at public URLs.
+- **Vercel free tier: 4.5MB request-body limit; functions max 300s** (Fluid compute).
+  Large files upload via chunked Blob upload; document processing is batched from the
+  browser so each request stays well under the limit.
+- **Node 26.x** (`engines`, `.mise.toml`, CI). Vercel no longer offers Node 20 — pinning
+  an unavailable major makes every deploy fail.
+- **Vercel Blob must be private** — never expose student documents at public URLs. A
+  connected store injects `BLOB_STORE_ID` + `VERCEL_OIDC_TOKEN` (`BLOB_READ_WRITE_TOKEN`
+  only if opted in), so **never make code depend on `BLOB_READ_WRITE_TOKEN`**: the Next
+  upload route (JS SDK, which handles OIDC) presigns short-lived GET links for each part,
+  and the Python backend downloads those with no Blob credential at all.
+- **Pinecone SDK 10:** `index.list()` yields `ListResponse` pages of `ListItem` objects
+  (use `item.id`), not ID strings; use `pc.index(...)` / `pc.indexes.describe(...)`.
 - **`/backend/*` must be reached only through the auth-gated Next forwarding route**
   (shared token derived from `AUTH_SECRET`); never leave the Python endpoints open.
 - Never return raw tracebacks to clients — log server-side, return clean messages.
@@ -48,17 +66,23 @@ Tooling: **mise** (tool versions, `.env` loading, and task runner — `mise task
 
 `AUTH_SECRET`, `AUTH_PASSWORD`, `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `PINECONE_API_KEY`,
 `PINECONE_INDEX`. Students fill a blank `.env` and paste it into Vercel's env-var screen.
+Connecting a Blob store adds `BLOB_STORE_ID` / `VERCEL_OIDC_TOKEN` automatically.
+**Never read or print `.env` values** (they'd land in the chat): move them with
+`npm run env:push`, and run secret-needing commands through `uv run --env-file .env …`.
 
 ## Deploy model
 
 - **Students:** browser-only — fork the repo, create the Pinecone index (1024 dims),
   web-generate `AUTH_SECRET`, fill + paste `.env` into Vercel, deploy. Doing the setup
-  themselves is intentional — it's part of the course.
-- **Maintainers/instructors:** terminal OK — mise + uv local dev.
+  themselves is intentional — it's part of the course. Course updates reach a fork only when
+  the student syncs it (GitHub → **Sync fork**), which redeploys; everything committed here
+  ships into every fork.
+- **Maintainers/instructors:** terminal OK — Node + uv (mise optional) local dev.
 
 ## Active work
 
-In-flight deployment hardening + fixes (auth routing, private Blob, batched ingestion,
-Pinecone delete fix, README) are specced in
-`docs/superpowers/specs/2026-05-29-mba-copilot-deploy-and-fixes-design.md`. Several gotchas
-above are the *target* rules being brought into the code now.
+The 2026-11 rework moves student setup to their coding agents (Claude Code / Codex), in
+three pieces: (1) repo cleanup — deployable again, Windows + Mac, current deps
+(`docs/superpowers/specs/2026-11-28-repo-cleanup-cross-platform-design.md`, plan in
+`docs/superpowers/plans/`); (2) agent-led setup (AGENTS.md, setup skill, secrets moved
+file → script → Vercel CLI, never through the chat); (3) "take it further" extras.

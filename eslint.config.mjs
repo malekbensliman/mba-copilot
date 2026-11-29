@@ -14,6 +14,9 @@ const eslintConfig = defineConfig([
     'next-env.d.ts',
     'node_modules/**',
     'api/**', // Python backend
+    // Git-ignored local tooling dirs (agent worktrees, plan scratch space).
+    '.claude/**',
+    '.superpowers/**',
   ]),
 ])
 

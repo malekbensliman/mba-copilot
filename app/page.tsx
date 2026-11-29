@@ -31,6 +31,7 @@ import type {
   UploadResponse,
 } from './types';
 import { DEFAULT_SETTINGS } from './types';
+import { summarizeUploads } from '@/lib/upload-summary';
 
 // Chunks embedded per /embed-batch request. A whole batch's text stays well
 // under Vercel's 4.5MB body limit, and each request finishes well under the
@@ -76,6 +77,9 @@ export default function Home() {
   const [selectedDocIds, setSelectedDocIds] = useState<string[]>([]);
   const [isUploading, setIsUploading] = useState(false);
   const [uploadStatus, setUploadStatus] = useState<string | null>(null);
+  // Why the last upload failed. Unlike `error`, it stays until dismissed: the fix it
+  // describes (e.g. a Public Blob store) takes longer to read than a 5-second banner.
+  const [uploadError, setUploadError] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [sidebarWidth, setSidebarWidth] = useState(320); // Default 320px (was w-80 = 20rem = 320px)
   const [isResizing, setIsResizing] = useState(false);
@@ -138,11 +142,16 @@ export default function Home() {
 
   // Load settings on mount
   useEffect(() => {
+    // localStorage only exists in the browser, so it can't seed the initial
+    // (server-rendered) state; syncing it in once after mount is intended.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setSettings(loadSettings());
   }, []);
 
   // Fetch documents on mount
   useEffect(() => {
+    // fetchDocuments only sets state after its fetch resolves (async).
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     fetchDocuments();
   }, [fetchDocuments]);
 
@@ -227,6 +236,7 @@ export default function Home() {
 
     setIsUploading(true);
     setError(null);
+    setUploadError(null);
 
     const supportedExtensions = ['.pdf', '.docx', '.pptx', '.txt', '.md', '.csv'];
     const validFiles = files.filter((f) =>
@@ -241,6 +251,7 @@ export default function Home() {
 
     let successCount = 0;
     let failCount = 0;
+    let firstFailure: { filename: string; message: string } | null = null;
 
     // Determine if we're uploading a folder (check first file for path info)
     const firstFile = validFiles[0] as File & { webkitRelativePath?: string; path?: string };
@@ -410,20 +421,16 @@ export default function Home() {
       } catch (err) {
         console.error(`Failed to upload ${file.name}:`, err);
         failCount++;
+        firstFailure ??= {
+          filename: file.name,
+          message: err instanceof Error ? err.message : String(err),
+        };
       }
     }
 
-    if (failCount === 0) {
-      const message = folderName
-        ? `✓ Uploaded folder "${folderName}" (${successCount} file${successCount !== 1 ? 's' : ''})`
-        : `✓ Uploaded ${successCount} file${successCount !== 1 ? 's' : ''}`;
-      setUploadStatus(message);
-    } else {
-      const message = folderName
-        ? `✓ Folder "${folderName}": ${successCount} uploaded, ✗ ${failCount} failed`
-        : `✓ ${successCount} uploaded, ✗ ${failCount} failed`;
-      setUploadStatus(message);
-    }
+    const summary = summarizeUploads({ successCount, failCount, folderName, firstFailure });
+    setUploadStatus(summary.status);
+    setUploadError(summary.error);
 
     setIsUploading(false);
     setTimeout(() => setUploadStatus(null), 3000);
@@ -646,7 +653,6 @@ export default function Home() {
             <input
               ref={folderInputRef}
               type="file"
-              /* @ts-expect-error webkitdirectory is not in React types */
               webkitdirectory=""
               multiple
               className="hidden"
@@ -673,6 +679,15 @@ export default function Home() {
               >
                 {uploadStatus}
               </p>
+            )}
+
+            {uploadError && (
+              <div role="alert" className="mt-2 rounded border border-red-200 bg-red-50 p-2 text-sm text-red-700">
+                <p>{uploadError}</p>
+                <button onClick={() => setUploadError(null)} className="mt-1 text-xs underline">
+                  Dismiss
+                </button>
+              </div>
             )}
           </div>
 

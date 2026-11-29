@@ -5,6 +5,10 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
+import httpx
+import pytest
+from fastapi import HTTPException
+
 from serverless.backend import index as backend
 
 
@@ -82,21 +86,35 @@ def test_embed_and_store_marks_only_first_chunk(monkeypatch) -> None:
     assert records[1]["metadata"]["is_first_chunk"] is False
 
 
-def test_extract_from_urls_authenticates_with_blob_token(monkeypatch) -> None:
-    """Private blob parts are fetched with the BLOB_READ_WRITE_TOKEN bearer header."""
-    monkeypatch.setenv("BLOB_READ_WRITE_TOKEN", "vercel_blob_rw_secret")
-    captured: dict[str, Any] = {}
+SIGNED = "https://abc.private.blob.vercel-storage.com/p1?vercel-blob-signature=x"
 
-    class FakeResponse:
-        """Stand-in for a successful httpx response."""
 
-        content = b"part-bytes"
+class _FakeResponse:
+    """Stand-in for an httpx response; a 4xx/5xx status raises like httpx does."""
 
-        def raise_for_status(self) -> None:
-            """Succeed without raising, like a 2xx response."""
+    def __init__(self, url: str, status: int = 200) -> None:
+        """Remember the URL and the status this fake reports."""
+        self.url = url
+        self.status = status
+        self.content = b"part-bytes"
+
+    def raise_for_status(self) -> None:
+        """Raise httpx.HTTPStatusError for error statuses, as the real response does."""
+        if self.status >= 400:
+            request = httpx.Request("GET", self.url)
+            raise httpx.HTTPStatusError(
+                f"{self.status} Forbidden",
+                request=request,
+                response=httpx.Response(self.status, request=request),
+            )
+
+
+def _fake_blob_downloads(monkeypatch, status: int = 200) -> list[dict[str, Any]]:
+    """Patch httpx.AsyncClient and parsing; return the list every GET is recorded in."""
+    calls: list[dict[str, Any]] = []
 
     class FakeClient:
-        """Async-context stand-in for httpx.AsyncClient that records headers."""
+        """Async-context stand-in for httpx.AsyncClient that records each GET."""
 
         def __init__(self, *args: Any, **kwargs: Any) -> None:
             """Accept and ignore the real client's constructor arguments."""
@@ -109,10 +127,10 @@ def test_extract_from_urls_authenticates_with_blob_token(monkeypatch) -> None:
             """Exit the async context without suppressing exceptions."""
             return False
 
-        async def get(self, url: str, headers: dict[str, str] | None = None) -> FakeResponse:
-            """Record the request headers and return a fake successful response."""
-            captured["headers"] = headers
-            return FakeResponse()
+        async def get(self, url: str, headers: dict[str, str] | None = None) -> _FakeResponse:
+            """Record the URL and headers, then return a fake response."""
+            calls.append({"url": url, "headers": headers})
+            return _FakeResponse(url, status)
 
     async def fake_extract(file_obj: Any, filename: str) -> dict[str, Any]:
         """Skip real parsing; return a minimal extract result."""
@@ -120,11 +138,45 @@ def test_extract_from_urls_authenticates_with_blob_token(monkeypatch) -> None:
 
     monkeypatch.setattr("httpx.AsyncClient", FakeClient)
     monkeypatch.setattr(backend, "_extract_and_dedupe", fake_extract)
+    return calls
 
-    asyncio.run(
-        backend.extract_from_urls(
-            {"urls": ["https://store.private.blob.vercel-storage.com/p1"], "filename": "f.pdf"}
-        )
-    )
 
-    assert captured["headers"]["Authorization"] == "Bearer vercel_blob_rw_secret"
+def test_extract_from_urls_sends_no_auth_header(monkeypatch) -> None:
+    """Parts arrive as signed links, so no Blob credential is sent, even when one is set."""
+    monkeypatch.setenv("BLOB_READ_WRITE_TOKEN", "vercel_blob_rw_secret")
+    calls = _fake_blob_downloads(monkeypatch)
+
+    asyncio.run(backend.extract_from_urls({"urls": [SIGNED], "filename": "f.pdf"}))
+
+    assert [c["url"] for c in calls] == [SIGNED]
+    assert not (calls[0]["headers"] or {}).get("Authorization")
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://evil.example.com/p1",
+        "http://abc.private.blob.vercel-storage.com/p1",
+        "https://blob.vercel-storage.com.evil.com/p1",
+    ],
+)
+def test_extract_from_urls_rejects_non_blob_urls(monkeypatch, url: str) -> None:
+    """Any non-https or non-Vercel-Blob URL is a 400, checked before any part is fetched."""
+    calls = _fake_blob_downloads(monkeypatch)
+
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(backend.extract_from_urls({"urls": [SIGNED, url], "filename": "f.pdf"}))
+
+    assert exc.value.status_code == 400
+    assert calls == []
+
+
+def test_extract_from_urls_rejected_signed_link_returns_clean_error(monkeypatch) -> None:
+    """An expired or refused signed link (403) gives the generic error, never the URL."""
+    _fake_blob_downloads(monkeypatch, status=403)
+
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(backend.extract_from_urls({"urls": [SIGNED], "filename": "f.pdf"}))
+
+    assert exc.value.status_code == 500
+    assert exc.value.detail == "Failed to extract the document."

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/auth';
-import { backendBase, internalAuthToken } from '@/lib/backend';
+import { backendBase, backendHeaders } from '@/lib/backend';
+import { BLOB_UPLOAD_ERROR_MESSAGE, blobPathnameFromUrl, PART_LINK_TTL_MS } from '@/lib/blob';
 
 export const runtime = 'nodejs';
 export const maxDuration = 300;
@@ -16,10 +17,11 @@ export const maxDuration = 300;
  * 1. POST ?action=part      FormData(chunk, partNumber) → { url, partNumber }
  * 2. POST ?action=extract    { parts, filename }         → parsed chunks
  *
- * The extract step sends part URLs to the Python backend which downloads,
- * concatenates, and parses them into chunks (no embedding) — no intermediate
- * combined blob. The browser then embeds those chunks in batches via
- * /api/backend/embed-batch, keeping each request under the serverless limit.
+ * The extract step hands the Python backend short-lived signed links to the parts,
+ * which it downloads, concatenates, and parses into chunks (no embedding) — no
+ * intermediate combined blob, and no Blob credential in Python. The browser then
+ * embeds those chunks in batches via /api/backend/embed-batch, keeping each
+ * request under the serverless limit.
  */
 export async function POST(request: NextRequest) {
   const session = await auth();
@@ -55,12 +57,19 @@ async function handlePart(request: NextRequest) {
   }
 
   const { put } = await import('@vercel/blob');
-  // Private store: parts are never publicly fetchable. The Python backend reads
-  // them with the BLOB_READ_WRITE_TOKEN, and they're deleted right after extract.
-  const blob = await put(`chunk-part-${partNumber}-${Date.now()}`, chunk, {
-    access: 'private',
-    addRandomSuffix: true,
-  });
+  // Private store: parts are never publicly fetchable. The extract step signs
+  // short-lived read links for the backend, and the parts are deleted right after.
+  let blob;
+  try {
+    blob = await put(`chunk-part-${partNumber}-${Date.now()}`, chunk, {
+      access: 'private',
+      addRandomSuffix: true,
+    });
+  } catch (err) {
+    // Usually a Public store (private puts fail) or no store connected to the project.
+    console.error(`[upload-chunk] Storing part ${partNumber} in Vercel Blob failed:`, err);
+    return NextResponse.json({ error: BLOB_UPLOAD_ERROR_MESSAGE }, { status: 500 });
+  }
 
   console.log(`[upload-chunk] Uploaded part ${partNumber} (${(chunk.size / 1024 / 1024).toFixed(2)} MB) → ${blob.url}`);
 
@@ -82,26 +91,46 @@ async function handleExtract(request: NextRequest) {
     .sort((a, b) => a.partNumber - b.partNumber)
     .map((p) => p.url);
 
-  const backendUrl = backendBase(request);
-
-  const backendHeaders: Record<string, string> = {
-    'Content-Type': 'application/json',
-    'X-Internal-Auth': internalAuthToken(),
-  };
-  if (process.env.VERCEL_AUTOMATION_BYPASS_SECRET) {
-    backendHeaders['x-vercel-protection-bypass'] = process.env.VERCEL_AUTOMATION_BYPASS_SECRET;
+  // The part list comes from the browser: refuse anything that isn't a Vercel Blob
+  // URL before signing a single link.
+  let pathnames: string[];
+  try {
+    pathnames = sortedUrls.map(blobPathnameFromUrl);
+  } catch {
+    return NextResponse.json({ error: 'Invalid upload part URL' }, { status: 400 });
   }
 
+  const backendUrl = backendBase(request);
+
   try {
-    // Send part URLs to Python backend to download + parse into chunks
-    console.log(`[upload-chunk] Sending ${sortedUrls.length} part URLs to backend for ${filename}`);
+    // Give Python short-lived signed GET links instead of a Blob credential. One
+    // read-only token covers the parts, but each link is signed for exactly one
+    // pathname and the signing secret never leaves this function. Never log them.
+    const { issueSignedToken, presignUrl } = await import('@vercel/blob');
+    const token = await issueSignedToken({
+      pathname: '*',
+      operations: ['get'],
+      validUntil: Date.now() + PART_LINK_TTL_MS,
+    });
+    const urls = await Promise.all(
+      pathnames.map(async (pathname) => {
+        const { presignedUrl } = await presignUrl(token, {
+          operation: 'get',
+          pathname,
+          access: 'private',
+        });
+        return presignedUrl;
+      })
+    );
+
+    console.log(`[upload-chunk] Sending ${urls.length} signed part links to backend for ${filename}`);
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 240000);
 
     const response = await fetch(`${backendUrl}/backend/extract-from-urls`, {
       method: 'POST',
-      headers: backendHeaders,
-      body: JSON.stringify({ urls: sortedUrls, filename }),
+      headers: backendHeaders(),
+      body: JSON.stringify({ urls, filename }),
       signal: controller.signal,
     }).finally(() => clearTimeout(timeoutId));
 

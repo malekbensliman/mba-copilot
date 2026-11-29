@@ -15,6 +15,7 @@ import string
 import time
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Annotated, Any, cast
+from urllib.parse import urlparse
 
 import fitz  # PyMuPDF
 import tiktoken
@@ -152,7 +153,8 @@ def get_pinecone_index() -> Index:
         from pinecone import Pinecone
 
         pc = Pinecone(api_key=config.PINECONE_API_KEY)
-        _pinecone_index = pc.Index(config.PINECONE_INDEX)
+        # pc.index() (unlike the pc.Index() alias) is typed to return a REST Index.
+        _pinecone_index = pc.index(config.PINECONE_INDEX)
 
     return _pinecone_index
 
@@ -294,7 +296,9 @@ def _extract_pptx_text(content: bytes) -> str:
                 if txt:
                     parts.append(txt)
 
-            if hasattr(s, "table") and s.table:
+            # `.table` raises ValueError on graphic frames holding a chart, SmartArt or an
+            # embedded object, and hasattr() only catches AttributeError: ask has_table.
+            if getattr(s, "has_table", False):
                 for row in s.table.rows:
                     line = "\t".join(cell.text.strip() for cell in row.cells).rstrip()
                     if line.strip():
@@ -526,11 +530,11 @@ def delete_document(document_id: str) -> None:
     index = get_pinecone_index()
     prefix = f"{document_id}_"
 
-    # index.list() yields pages (lists) of matching vector IDs and transparently
-    # handles pagination tokens for us.
+    # index.list() yields one ListResponse page at a time (following pagination
+    # tokens for us); each item is a ListItem carrying the vector's ``id``.
     ids_to_delete: list[str] = []
     for page in index.list(prefix=prefix):
-        ids_to_delete.extend(page)
+        ids_to_delete.extend(item.id for item in page if item.id)
 
     if not ids_to_delete:
         return
@@ -874,6 +878,12 @@ async def extract(
         raise HTTPException(status_code=500, detail="Failed to extract the document.") from e
 
 
+def _is_vercel_blob_url(url: str) -> bool:
+    """Return True for an https URL on a Vercel Blob host (``*.blob.vercel-storage.com``)."""
+    parsed = urlparse(url)
+    return parsed.scheme == "https" and (parsed.hostname or "").endswith(".blob.vercel-storage.com")
+
+
 @app.post("/extract-from-urls")
 async def extract_from_urls(request: dict[str, Any]) -> dict[str, Any]:
     """Phase 1 of batched upload for large files uploaded as blob parts.
@@ -887,19 +897,20 @@ async def extract_from_urls(request: dict[str, Any]) -> dict[str, Any]:
 
         if not urls or not filename:
             raise HTTPException(status_code=400, detail="Missing urls or filename")
+        # Only ever fetch Vercel Blob URLs, checked before any request is made.
+        if not isinstance(urls, list) or not all(
+            isinstance(url, str) and _is_vercel_blob_url(url) for url in urls
+        ):
+            raise HTTPException(status_code=400, detail="Invalid upload part URL")
 
         import asyncio
 
         import httpx
 
-        # Private Blob reads are authenticated with the store token, which Vercel
-        # injects as BLOB_READ_WRITE_TOKEN when the store is connected to the
-        # project. Without it, the parts return 401 and raise_for_status fails.
-        blob_token = os.environ.get("BLOB_READ_WRITE_TOKEN")
-        headers = {"Authorization": f"Bearer {blob_token}"} if blob_token else {}
-
+        # The parts arrive as short-lived signed GET links (presigned by the Next
+        # upload route), so no Blob credential is needed here and none is read.
         async with httpx.AsyncClient(timeout=300.0) as client:
-            responses = await asyncio.gather(*[client.get(url, headers=headers) for url in urls])
+            responses = await asyncio.gather(*[client.get(url) for url in urls])
         for resp in responses:
             resp.raise_for_status()
 
@@ -986,7 +997,8 @@ async def diagnostics() -> dict[str, Any]:
             from pinecone import Pinecone
 
             pc = Pinecone(api_key=config.PINECONE_API_KEY)
-            dimension = int(pc.describe_index(config.PINECONE_INDEX).dimension)
+            # None when the index has no single dense vector field (e.g. sparse-only).
+            dimension = pc.indexes.describe(config.PINECONE_INDEX).dimension
             if dimension == config.EMBEDDING_DIMENSIONS:
                 add(
                     f"Pinecone index '{config.PINECONE_INDEX}'",
@@ -994,12 +1006,16 @@ async def diagnostics() -> dict[str, Any]:
                     f"Found (dimension {dimension}).",
                 )
             else:
+                found = (
+                    f"Dimension is {dimension}"
+                    if dimension is not None
+                    else "The index has no single vector dimension"
+                )
                 add(
                     f"Pinecone index '{config.PINECONE_INDEX}'",
                     False,
-                    f"Dimension is {dimension}, but this app needs "
-                    f"{config.EMBEDDING_DIMENSIONS}. Recreate the index with "
-                    f"{config.EMBEDDING_DIMENSIONS} dimensions.",
+                    f"{found}, but this app needs {config.EMBEDDING_DIMENSIONS}. "
+                    f"Recreate the index with {config.EMBEDDING_DIMENSIONS} dimensions.",
                 )
         except Exception:
             logger.exception("Pinecone diagnostics check failed")
@@ -1010,14 +1026,19 @@ async def diagnostics() -> dict[str, Any]:
                 "the index name matches PINECONE_INDEX.",
             )
 
-    blob_token = os.environ.get("BLOB_READ_WRITE_TOKEN")
+    # A store connected in the dashboard adds BLOB_STORE_ID (keyless OIDC); one
+    # created with the CLI adds BLOB_READ_WRITE_TOKEN. Either works: only the Next
+    # upload route uses the credential, through the Blob SDK.
+    blob_connected = bool(
+        os.environ.get("BLOB_STORE_ID") or os.environ.get("BLOB_READ_WRITE_TOKEN")
+    )
     add(
         "Vercel Blob storage",
-        bool(blob_token),
+        blob_connected,
         "Connected."
-        if blob_token
-        else "BLOB_READ_WRITE_TOKEN is not set. Create a Private Blob store and "
-        "connect it — required to upload files larger than 4 MB.",
+        if blob_connected
+        else "No Blob store is connected. In Vercel → Storage, create a Private Blob store, "
+        "connect it to this project, then redeploy (required for files larger than 4 MB).",
     )
 
     return {"ok": all(c["ok"] for c in checks), "checks": checks}

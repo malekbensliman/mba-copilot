@@ -1,18 +1,21 @@
-# mise configuration for mba-copilot
+# mise configuration for mba-copilot (optional — for maintainers)
 #
-# mise is the single entry point for local development: it manages `uv` and
-# `node`, auto-loads the gitignored .env, auto-creates/sources uv's virtualenv,
-# and defines the project tasks below. Run `mise tasks` to list them and
-# `mise run <task>` to run one. Python is provided by uv (driven by
-# .python-version), so mise installs no separate python-build-standalone.
+# The cross-platform entry point is `npm run <script>` (see package.json), which
+# works in PowerShell and zsh alike with just Node + uv installed. mise is an
+# optional convenience on top: it pins the tool versions below, auto-loads the
+# gitignored .env, auto-creates/sources uv's virtualenv, and its tasks simply
+# delegate to those npm scripts. Run `mise tasks` to list them.
+#
+# Python is provided by uv (driven by .python-version), so mise installs no
+# separate python-build-standalone.
 # Pattern: https://mise.jdx.dev/mise-cookbook/python.html
 #
 # Dependency management uses uv directly: `uv add <pkg>`, `uv add --dev <pkg>`,
-# `uv remove <pkg>`, `uv lock`, `uv sync`.
+# `uv remove <pkg>`, `uv lock`, `uv sync` — then `npm run requirements`.
 
 [tools]
 uv = "latest"
-node = "20"
+node = "26"
 
 [settings]
 # Create the uv virtualenv if missing, then auto-source it on entering the dir.
@@ -22,13 +25,11 @@ python.uv_venv_auto = "create|source"
 # Auto-load the gitignored .env (secrets live there, never in this file).
 _.file = ".env"
 
-# --- Setup -------------------------------------------------------------------
+# --- Setup & development (delegate to the cross-platform npm scripts) --------
 
 [tasks.setup]
-description = "Install Python (uv) and Node (npm) dependencies"
-run = ["uv sync", "npm install"]
-
-# --- Development -------------------------------------------------------------
+description = "Install Node (npm) and Python (uv) dependencies"
+run = "npm run setup"
 
 [tasks.dev]
 description = "Start the Next.js frontend (http://localhost:3000)"
@@ -36,61 +37,58 @@ run = "npm run dev"
 
 [tasks.dev-api]
 description = "Start the FastAPI backend (http://localhost:8000)"
-run = "uv run uvicorn serverless.backend.index:app --reload --port 8000"
+run = "npm run dev:api"
 
 [tasks.dev-all]
 description = "Start frontend + backend together (Ctrl+C stops both)"
-run = "trap 'kill 0' EXIT; uv run uvicorn serverless.backend.index:app --reload --port 8000 & npm run dev & wait"
+run = "npm run dev:all"
 
 [tasks.build]
 description = "Build the Next.js app for production"
 run = "npm run build"
 
-# --- Code quality ------------------------------------------------------------
+[tasks.smoke]
+description = "Start both dev servers, check they answer, then stop them"
+run = "npm run smoke"
+
+[tasks.live-check]
+description = "Live check (uses .env): one chat call, then a throwaway vector written, found and deleted in Pinecone"
+run = "npm run check:live"
+
+# --- Code quality -------------------------------------------------------------
 
 [tasks.format]
 description = "Format Python with ruff and sort imports"
-run = [
-  "uv run ruff format serverless/ tests/",
-  "uv run ruff check --select I --fix serverless/ tests/",
-]
+run = ["uv run ruff format .", "uv run ruff check --select I --fix ."]
 
 [tasks.lint]
 description = "Lint Python (ruff + ty) and TypeScript (eslint)"
-run = [
-  "uv run ruff check serverless/ tests/",
-  "uv run ty check serverless/",
-  "npm run lint",
-]
+run = ["uv run ruff check .", "uv run ty check", "npm run lint"]
 
 [tasks.typecheck]
-description = "Type-check the backend with ty"
-run = "uv run ty check serverless/"
+description = "Type-check the Python code (serverless + tests + scripts) with ty"
+run = "uv run ty check"
 
 [tasks.check]
 description = "Run all Python checks (format, lint, types) read-only"
-run = [
-  "uv run ruff format --check serverless/ tests/",
-  "uv run ruff check serverless/ tests/",
-  "uv run ty check serverless/",
-]
+run = ["uv run ruff format --check .", "uv run ruff check .", "uv run ty check"]
 
 [tasks.test]
-description = "Run the Python test suite (pytest)"
-run = "uv run pytest"
+description = "Run the Python (pytest) and script (node --test) suites"
+run = "npm test"
 
-# --- Build & deploy ----------------------------------------------------------
+# --- Build & deploy -----------------------------------------------------------
 
 [tasks.requirements]
-description = "Regenerate requirements.txt from pyproject.toml for Vercel"
-run = "uv pip compile pyproject.toml -o requirements.txt"
+description = "Export requirements.txt from uv.lock for Vercel's Python build"
+run = "npm run requirements"
 
-# --- Cleanup -----------------------------------------------------------------
+# --- Cleanup ------------------------------------------------------------------
 
 [tasks.clean]
 description = "Remove build artifacts and caches"
-run = "rm -rf .next node_modules/.cache .ruff_cache .mypy_cache .pytest_cache; find . -type d -name __pycache__ -prune -exec rm -rf {} +; find . -type f -name '*.pyc' -delete"
+run = "npm run clean"
 
 [tasks.nuke]
 description = "Remove the venv and node_modules, then run `mise run setup` to rebuild"
-run = "rm -rf .venv node_modules .next node_modules/.cache"
+run = "npm run nuke"
