@@ -32,6 +32,13 @@ import type {
 } from './types';
 import { DEFAULT_SETTINGS } from './types';
 import { summarizeUploads } from '@/lib/upload-summary';
+import {
+  DESELECTED_KEY,
+  deselectedOf,
+  restoreSelection,
+  retrievalScope,
+  scopeLabel,
+} from '@/lib/selection';
 
 // Chunks embedded per /embed-batch request. A whole batch's text stays well
 // under Vercel's 4.5MB body limit, and each request finishes well under the
@@ -66,6 +73,16 @@ async function embedInBatches(
       const errData = await res.json().catch(() => ({}));
       throw new Error(errData.detail || errData.error || 'Indexing failed');
     }
+  }
+}
+
+/** The documents the student unticked on an earlier visit (browser only). */
+function readDeselected(): string[] {
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(DESELECTED_KEY) ?? '[]');
+    return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string') : [];
+  } catch {
+    return [];
   }
 }
 
@@ -131,9 +148,10 @@ export default function Home() {
       const res = await fetch('/api/backend/documents');
       if (res.ok) {
         const data: DocumentsResponse = await res.json();
-        setDocuments(data.documents || []);
-        // Auto-select all documents by default
-        setSelectedDocIds((data.documents || []).map((d) => d.id));
+        const docs = data.documents || [];
+        setDocuments(docs);
+        // Tick every document except the ones the student unticked on an earlier visit.
+        setSelectedDocIds(restoreSelection(docs.map((d) => d.id), readDeselected()));
       }
     } catch (err) {
       console.error('Failed to fetch documents:', err);
@@ -196,9 +214,8 @@ export default function Home() {
           message: userMessage,
           history: messages.map(({ role, content }) => ({ role, content })), // Only send role and content, not sources
           settings: settings,
-          document_ids: selectedDocIds.length > 0 && selectedDocIds.length < documents.length
-            ? selectedDocIds
-            : undefined, // undefined means search all
+          // undefined searches every document and [] none (see lib/selection.ts).
+          document_ids: retrievalScope(selectedDocIds, documents.map((d) => d.id)),
         }),
       });
 
@@ -512,6 +529,19 @@ export default function Home() {
     e.target.value = '';
   };
 
+  // Every tick change the student makes goes through here, so what they unticked is
+  // remembered across reloads. Only a user change writes it: the empty first render
+  // can't wipe the stored list.
+  const changeSelection = (ids: string[]) => {
+    setSelectedDocIds(ids);
+    try {
+      const unticked = deselectedOf(documents.map((d) => d.id), ids);
+      localStorage.setItem(DESELECTED_KEY, JSON.stringify(unticked));
+    } catch {
+      // Storage can be unavailable (private mode, quota); the ticks still work this visit.
+    }
+  };
+
   const deleteDocument = async (id: string) => {
     try {
       const res = await fetch(`/api/backend/documents/${id}`, { method: 'DELETE' });
@@ -533,9 +563,7 @@ export default function Home() {
     'What are the practical applications mentioned?',
   ];
 
-  const searchScope = selectedDocIds.length === 0 || selectedDocIds.length === documents.length
-    ? 'all documents'
-    : `${selectedDocIds.length} selected document${selectedDocIds.length !== 1 ? 's' : ''}`;
+  const searchScope = scopeLabel(selectedDocIds, documents.map((d) => d.id));
 
   const handleNewChat = () => {
     if (messages.length > 0 && !confirm('Start a new chat? Current conversation will be cleared.')) {
@@ -701,7 +729,7 @@ export default function Home() {
               <DocumentTree
                 documents={documents}
                 selectedIds={selectedDocIds}
-                onSelectionChange={setSelectedDocIds}
+                onSelectionChange={changeSelection}
                 onDelete={deleteDocument}
               />
             )}
@@ -901,7 +929,9 @@ export default function Home() {
                 placeholder={
                   documents.length === 0
                     ? 'Upload documents to get started...'
-                    : `Ask about ${searchScope}...`
+                    : searchScope === 'no documents'
+                      ? 'No documents ticked: tick one in the sidebar to search it...'
+                      : `Ask about ${searchScope}...`
                 }
                 className="flex-1 px-4 py-3 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-columbia-500 focus:border-transparent transition-shadow"
                 disabled={isLoading}
