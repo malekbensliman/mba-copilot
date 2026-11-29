@@ -545,6 +545,41 @@ def delete_document(document_id: str) -> None:
         index.delete(ids=ids_to_delete[i : i + batch_size])
 
 
+MAX_DOCUMENT_PATH_LENGTH = 512
+
+
+def clean_document_path(path: str) -> str:
+    """Return a document path with each segment trimmed, or raise ``ValueError``.
+
+    A path is ``/``-separated folder names ending in the file name. Every segment must
+    be non-empty and neither ``.`` nor ``..``; backslashes are refused so a path means
+    the same thing on every operating system.
+    """
+    if len(path) > MAX_DOCUMENT_PATH_LENGTH or "\\" in path:
+        raise ValueError("invalid document path")
+    segments = [segment.strip() for segment in path.split("/")]
+    if any(segment in ("", ".", "..") for segment in segments):
+        raise ValueError("invalid document path")
+    return "/".join(segments)
+
+
+def move_document(document_id: str, filename: str) -> int:
+    """Set a document's path (its ``filename`` metadata) on every one of its chunks.
+
+    One update by metadata filter covers all of the document's chunks. Pinecone applies
+    it asynchronously, so a read straight afterwards can still show the old path.
+
+    Returns:
+        How many chunks the update matched: 0 when the document doesn't exist.
+    """
+    index = get_pinecone_index()
+    response = index.update(
+        filter={"document_id": {"$eq": document_id}},
+        set_metadata={"filename": filename},
+    )
+    return int(getattr(response, "matched_records", 0) or 0)
+
+
 def list_documents() -> list[dict[str, Any]]:
     """Best-effort listing using the 'is_first_chunk' marker.
 
@@ -677,6 +712,19 @@ class ChatResponse(BaseModel):
     sources: list[dict[str, Any]]
 
 
+class DocumentMove(BaseModel):
+    """One document's new path: folder names and the file name, ``/``-separated."""
+
+    document_id: str
+    filename: str
+
+
+class MoveRequest(BaseModel):
+    """Request model for moving documents between folders."""
+
+    moves: list[DocumentMove]
+
+
 # =============================================================================
 # API Endpoints
 # =============================================================================
@@ -688,14 +736,18 @@ async def chat(request: ChatRequest) -> ChatResponse:
     try:
         settings = request.settings or ChatSettings()
 
-        query_embedding = generate_embedding(request.message)
+        # An empty selection means "no documents" (a missing one means all of them), so
+        # skip retrieval entirely; Pinecone's `$in` filter can't be empty anyway.
+        similar: list[dict[str, Any]] = []
+        if request.document_ids != []:
+            query_embedding = generate_embedding(request.message)
 
-        # Retrieve more candidates than we'll use
-        similar = query_similar(
-            query_embedding,
-            top_k=config.RETRIEVAL_TOP_K,
-            document_ids=request.document_ids,
-        )
+            # Retrieve more candidates than we'll use
+            similar = query_similar(
+                query_embedding,
+                top_k=config.RETRIEVAL_TOP_K,
+                document_ids=request.document_ids,
+            )
 
         # Filter by minimum score
         relevant = [c for c in similar if float(c.get("score", 0.0)) >= settings.min_score]
@@ -855,6 +907,32 @@ async def remove_document(document_id: str) -> dict[str, bool]:
         return {"success": True}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e)) from e
+
+
+@app.post("/documents/move")
+async def move_documents(request: MoveRequest) -> dict[str, list[str]]:
+    """Move documents between folders by rewriting their paths.
+
+    Every path is checked before anything is written, so a bad request changes nothing.
+    A document whose update matches no chunks is reported in ``not_found``.
+    """
+    try:
+        moves = [(move.document_id, clean_document_path(move.filename)) for move in request.moves]
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail="Invalid folder or file name.") from e
+
+    try:
+        moved: list[str] = []
+        not_found: list[str] = []
+        for document_id, filename in moves:
+            if move_document(document_id, filename) > 0:
+                moved.append(document_id)
+            else:
+                not_found.append(document_id)
+        return {"moved": moved, "not_found": not_found}
+    except Exception as e:
+        logger.exception("Error moving documents")
+        raise HTTPException(status_code=500, detail="Failed to move documents.") from e
 
 
 @app.post("/extract")
