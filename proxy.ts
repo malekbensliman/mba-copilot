@@ -7,7 +7,8 @@ export const config = {
      * - /api/* (all API routes - Next.js and Python)
      * - /backend/* (Python backend routes)
      * - _next/static, _next/image, favicon.ico (Next.js internals)
+     * - icon.svg (the app icon, so the sign-in page shows it too)
      */
-    '/((?!api|backend|_next/static|_next/image|favicon.ico).*)',
+    '/((?!api|backend|_next/static|_next/image|favicon.ico|icon.svg).*)',
   ],
 };
