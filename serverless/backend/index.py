@@ -296,7 +296,9 @@ def _extract_pptx_text(content: bytes) -> str:
                 if txt:
                     parts.append(txt)
 
-            if hasattr(s, "table") and s.table:
+            # `.table` raises ValueError on graphic frames holding a chart, SmartArt or an
+            # embedded object, and hasattr() only catches AttributeError: ask has_table.
+            if getattr(s, "has_table", False):
                 for row in s.table.rows:
                     line = "\t".join(cell.text.strip() for cell in row.cells).rstrip()
                     if line.strip():
