@@ -31,10 +31,12 @@ export function blobPathnameFromUrl(url: string): string {
   }
 }
 
-/** Student-facing message for a failed part upload: usually a Public or unconnected store. */
-export function blobUploadErrorMessage(err: unknown): string {
-  const message =
-    'Could not store this part of the upload. Make sure your Vercel Blob store is Private ' +
-    'and connected to this project, then redeploy.';
-  return err instanceof Error ? `${message} (${err.message})` : message;
-}
+/**
+ * Student-facing message when a part can't be stored: usually a Public store, or none
+ * connected. It leaves out the SDK's own error text, which the server logs: that text
+ * tells people to set BLOB_READ_WRITE_TOKEN, and students should connect the store instead.
+ */
+export const BLOB_UPLOAD_ERROR_MESSAGE =
+  'Could not store this part of the upload. Make sure your Vercel Blob store is Private and ' +
+  "connected to this project, then redeploy. If it already is, the exact error is in your " +
+  "Vercel project's Logs.";

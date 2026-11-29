@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { planEnvPush, vercelEnvAddArgs, redact } from './env-push-lib.mjs';
 
 const EXAMPLE = [
@@ -39,6 +40,19 @@ test('placeholders are flagged; real defaults are not', () => {
     'OPENAI_API_KEY',
     'PINECONE_API_KEY',
   ]);
+});
+
+test("a commented-out template value (the template's Option 2) still counts as a placeholder", () => {
+  const example = `${EXAMPLE}# OPENAI_API_KEY=sk-xxxxxxxxxxxx\n# OPENAI_BASE_URL=https://api.openai.com/v1\n`;
+  const env = FILLED.replace('OPENAI_API_KEY=sk-abc', 'OPENAI_API_KEY=sk-xxxxxxxxxxxx');
+  assert.deepEqual(planEnvPush(env, example).placeholders, ['OPENAI_API_KEY']);
+});
+
+test('against the real .env.example: unfilled Option 2 is refused, real values pass', () => {
+  const template = readFileSync(new URL('../.env.example', import.meta.url), 'utf8');
+  const optionTwo = FILLED.replace('OPENAI_API_KEY=sk-abc', 'OPENAI_API_KEY=sk-xxxxxxxxxxxx');
+  assert.ok(planEnvPush(optionTwo, template).placeholders.includes('OPENAI_API_KEY'));
+  assert.deepEqual(planEnvPush(FILLED, template).placeholders, []);
 });
 
 test('missing and empty names are reported', () => {

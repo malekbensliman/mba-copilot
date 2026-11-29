@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/auth';
 import { backendBase, backendHeaders } from '@/lib/backend';
-import { blobPathnameFromUrl, blobUploadErrorMessage, PART_LINK_TTL_MS } from '@/lib/blob';
+import { BLOB_UPLOAD_ERROR_MESSAGE, blobPathnameFromUrl, PART_LINK_TTL_MS } from '@/lib/blob';
 
 export const runtime = 'nodejs';
 export const maxDuration = 300;
@@ -68,7 +68,7 @@ async function handlePart(request: NextRequest) {
   } catch (err) {
     // Usually a Public store (private puts fail) or no store connected to the project.
     console.error(`[upload-chunk] Storing part ${partNumber} in Vercel Blob failed:`, err);
-    return NextResponse.json({ error: blobUploadErrorMessage(err) }, { status: 500 });
+    return NextResponse.json({ error: BLOB_UPLOAD_ERROR_MESSAGE }, { status: 500 });
   }
 
   console.log(`[upload-chunk] Uploaded part ${partNumber} (${(chunk.size / 1024 / 1024).toFixed(2)} MB) → ${blob.url}`);

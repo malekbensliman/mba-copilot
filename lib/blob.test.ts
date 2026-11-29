@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { blobPathnameFromUrl, blobUploadErrorMessage } from './blob.ts';
+import { BLOB_UPLOAD_ERROR_MESSAGE, blobPathnameFromUrl } from './blob.ts';
 
 test('blobPathnameFromUrl returns the pathname of a private blob URL', () => {
   assert.equal(
@@ -27,9 +27,13 @@ test('blobPathnameFromUrl rejects other hosts, plain http and non-URLs', () => {
   }
 });
 
-test('blobUploadErrorMessage tells the student to use a Private, connected store', () => {
-  const message = blobUploadErrorMessage(new Error('Access denied'));
-  assert.match(message, /Private/);
-  assert.match(message, /connect/i);
-  assert.match(message, /Access denied/);
+test('the part-upload message tells the student to use a Private, connected store', () => {
+  assert.match(BLOB_UPLOAD_ERROR_MESSAGE, /Private/);
+  assert.match(BLOB_UPLOAD_ERROR_MESSAGE, /connect/i);
+  assert.match(BLOB_UPLOAD_ERROR_MESSAGE, /Logs/);
+});
+
+test('the part-upload message never suggests copying a Blob token', () => {
+  // The SDK's own errors say "set BLOB_READ_WRITE_TOKEN"; students must connect the store instead.
+  assert.doesNotMatch(BLOB_UPLOAD_ERROR_MESSAGE, /token/i);
 });
