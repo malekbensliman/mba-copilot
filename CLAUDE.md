@@ -20,7 +20,8 @@ OpenAI + Pinecone keys. Built for a Columbia Business School GenAI course.
 ## Commands (local dev — works on Windows and macOS)
 
 Needs only **Node 26** + **uv**. `npm run <script>` is the cross-platform entry point;
-**mise** is optional (pins versions, loads `.env`) and `mise run <task>` mirrors the scripts.
+**mise** is optional (pins versions, loads `.env`); its tasks wrap the main scripts
+(`mise run dev-all`, `mise run live-check`, …) and add `format` / `check` / `typecheck` (ruff + ty).
 
 - `npm run setup` — install everything · `npm run dev:all` — both servers · `npm run dev` / `npm run dev:api`
 - `npm test` — pytest + `node --test` · `npm run lint` — eslint · `mise run check` — ruff + ty

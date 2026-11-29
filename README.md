@@ -185,7 +185,7 @@ winget install OpenJS.NodeJS.LTS
 powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
 ```
 
-<a href="https://mise.jdx.dev/" target="_blank">mise</a> is optional: it pins the same versions, auto-loads `.env`, and `mise run <task>` mirrors every npm script below.
+<a href="https://mise.jdx.dev/" target="_blank">mise</a> is optional: it pins the same versions, auto-loads `.env`, and its tasks wrap the main npm scripts below (`mise run dev-all` for `npm run dev:all`, and so on) plus Python-only `format`, `check` and `typecheck`; `mise tasks` lists them.
 
 ### Quick Start
 
@@ -285,7 +285,7 @@ mba-copilot/
 ├── scripts/                  # Cross-platform dev scripts: clean, smoke test, env:push (+ tests)
 ├── auth.ts, proxy.ts         # NextAuth (proxy.ts is Next 16's renamed middleware)
 ├── tests/                    # Python tests (pytest)
-├── .mise.toml                # Optional: tool versions + .env loading; tasks mirror npm scripts
+├── .mise.toml                # Optional: tool versions + .env loading; tasks wrap the npm scripts
 ├── pyproject.toml            # Python dependencies (uv)
 ├── requirements.txt          # Exported from uv.lock for Vercel's Python build (npm run requirements)
 ├── package.json              # Node dependencies + the cross-platform npm scripts

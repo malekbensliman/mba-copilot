@@ -10,7 +10,7 @@ jobs:
     name: Checks (lint, types, requirements)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Set up uv
         uses: astral-sh/setup-uv@v10.3.0
@@ -18,13 +18,14 @@ jobs:
           enable-cache: true
 
       - name: Set up Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: "26"
           cache: npm
 
+      # --locked fails when uv.lock is stale instead of silently re-locking.
       - name: Install Python dependencies
-        run: uv sync
+        run: uv sync --locked
 
       - name: Ruff format check
         run: uv run ruff format --check .
@@ -64,7 +65,7 @@ jobs:
       PINECONE_API_KEY: ci-placeholder
       PINECONE_INDEX: ci
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Set up uv
         uses: astral-sh/setup-uv@v10.3.0
@@ -72,7 +73,7 @@ jobs:
           enable-cache: true
 
       - name: Set up Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: "26"
           cache: npm
@@ -80,7 +81,7 @@ jobs:
       - name: Install dependencies
         run: |
           npm ci
-          uv sync
+          uv sync --locked
 
       - name: Tests (pytest + node --test)
         run: npm test

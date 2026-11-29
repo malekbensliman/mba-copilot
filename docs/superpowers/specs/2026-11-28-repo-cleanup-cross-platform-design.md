@@ -1,7 +1,7 @@
 # Repo cleanup: deployable again, Windows + Mac, current deps — design
 
 - **Date:** 2026-11-28
-- **Status:** draft, awaiting Malek's approval
+- **Status:** approved by Malek on 2026-11-28; implemented on `chore/repo-cleanup` (PR #19)
 - **Piece 1 of 3.** (1) this cleanup → (2) agent-led student setup (AGENTS.md, setup skill,
   Vercel MCP/CLI, README rewrite) → (3) "take it further" skills/subagents. Each piece gets
   its own design; this one is the foundation the other two build on.
