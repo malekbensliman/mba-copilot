@@ -198,9 +198,14 @@ test('security review round 4: negated find filters, -c --, deep nesting, <> red
     "find . -name '*.md' , -exec cat {} +",
     "find . -ex'ec' cat {} +",
     "find . -name '*.md' \"-\"o -exec cat {} +",
+    'cat .ENV',
+    "find . -iname '*.ENV' -exec cat {} +",
+    "find . $'-exec' cat {} +",
   ]) {
     blocked(command);
   }
+  allowed("find . -type f -name '*.ts' -exec wc -l {} \\;");
+  allowed('cat .env.EXAMPLE');
   // Too deep to follow: refuse rather than guess.
   assert.ok(blockReason("bash -c 'cat .e*'", 3));
 });

@@ -35,8 +35,11 @@ const HARMLESS = [
   /\[\s+-[efs]\s+\S+\s+\]/g,
 ];
 
-/** `.env` or `.env.<anything>` except the `.env.example` template, also inside `.vercel/`. */
-const SECRET_FILE = /(^|[\s'"=(/\\])\.env(?!\.example\b)(\.[\w.-]+)?(?=$|[\s'"`;|&)<>,])/;
+/**
+ * `.env` or `.env.<anything>` except the `.env.example` template, also inside `.vercel/`.
+ * Any case: macOS and Windows file systems open `.env` for `.ENV`.
+ */
+const SECRET_FILE = /(^|[\s'"=(/\\])\.env(?!\.example\b)(\.[\w.-]+)?(?=$|[\s'"`;|&)<>,])/i;
 
 /** A shell or PowerShell reference to a variable whose name marks it as secret. */
 const SECRET_VARIABLE = /\$\{?(env:)?\w*(KEY|SECRET|PASSWORD|TOKEN)\w*/i;
@@ -244,13 +247,13 @@ function commandWords(rawWords) {
  * In the shell `*` and `?` never match a leading dot; `find -name` patterns can
  * (`dotMatches`).
  */
-function globReachesSecret(arg, dotMatches = false) {
+function globReachesSecret(arg, dotMatches = false, ignoreCase = false) {
   const word = arg.replace(/^['"]|['"]$/g, '');
   const base = word.split(/[\\/]/).pop() ?? '';
   if (!/[*?[]/.test(base) || (!dotMatches && !/^[.[]/.test(base))) return false;
   try {
     const source = base.replace(/[.+^${}()|\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.');
-    const pattern = new RegExp(`^${source}$`);
+    const pattern = new RegExp(`^${source}$`, ignoreCase ? 'i' : '');
     return SECRET_NAMES.some((name) => pattern.test(name));
   } catch {
     return false;
@@ -326,14 +329,17 @@ function findReason(rawArgs) {
   // and `-ex'ec'` are `!` and `-exec`.
   const args = rawArgs.map((arg) => arg.replace(/\\(.)/g, '$1').replace(/['"]/g, ''));
   let filtered = false;
+  const patternAt = new Set();
   for (let i = 0; i < args.length - 1; i += 1) {
     // Test a pattern both as written and with escapes resolved; either reaching .env blocks.
     const forms = [unquote(rawArgs[i + 1]), args[i + 1]];
     if (FIND_NAME_TESTS.has(args[i])) {
-      if (forms.some((value) => SECRET_FILE.test(value) || globReachesSecret(value, true))) {
+      const ignoreCase = args[i].startsWith('-i');
+      if (forms.some((value) => SECRET_FILE.test(value) || globReachesSecret(value, true, ignoreCase))) {
         return FILE_REASON;
       }
       filtered = true;
+      patternAt.add(i + 1);
     } else if (FIND_REGEX_TESTS.has(args[i])) {
       for (const value of forms) {
         try {
@@ -344,8 +350,15 @@ function findReason(rawArgs) {
         }
       }
       filtered = true;
+      patternAt.add(i + 1);
     }
   }
+  // Outside its patterns, find gets plain words only: quotes, `$` or escapes there
+  // (`$'-exec'`, `-ex'ec'`) could spell an operator. `\;` ends -exec and is fine.
+  const disguised = rawArgs.some(
+    (arg, i) => !patternAt.has(i) && arg !== '\\;' && arg !== "';'" && /['"$\\`]/.test(arg),
+  );
+  if (disguised) return FILE_REASON;
   if (rawArgs.some(namesSecret) || args.some(namesSecret)) return FILE_REASON;
   const runs = args.some((arg) => /^-(exec|execdir|ok|okdir)$/.test(arg));
   // `!`, -not, -o, -or and `,` can turn a name filter into "everything else", .env included.
