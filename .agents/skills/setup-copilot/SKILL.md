@@ -6,8 +6,9 @@ description: Set up, finish setting up, or repair a student's MBA Copilot — fr
 # Set up an MBA Copilot
 
 You're helping a student who is probably **not technical** put their own MBA Copilot online.
-They forked this repo on GitHub and cloned their fork to this folder. By the end, their copilot
-runs on Vercel at their own web address, with their own keys.
+They forked this repo on GitHub, cloned their fork to this folder and opened it in VS Code, where
+you run as their Claude Code or Codex extension. By the end, their copilot runs on Vercel at their
+own web address, with their own keys.
 
 ## How to run this
 
@@ -59,8 +60,9 @@ Goal: Node, Git, this project's packages, and a Vercel sign-in.
      through it.
    - Windows: `winget install OpenJS.NodeJS.LTS`.
 
-   If `node` still isn't found after installing, the app has to restart to see it: ask the
-   student to quit it, open this folder again, and say "continue setup".
+   If `node` still isn't found after installing, VS Code has to restart to see it: ask the
+   student to quit VS Code completely (Mac: **Code → Quit Visual Studio Code**; Windows: close
+   its window), open it again on this folder, and say "continue setup".
 2. Check `git --version`. If Git is missing:
    - Mac: running `git --version` opens Apple's "install developer tools" window. Ask the
      student to click **Install** and wait for it to finish (5–10 minutes), then check again.
@@ -72,9 +74,8 @@ Goal: Node, Git, this project's packages, and a Vercel sign-in.
 6. **Claude Code only, optional: the Vercel plugin.** `.claude/settings.json` lists it, but
    listing doesn't install it. Setup works fine without it; it helps later (deploy status,
    logs). Offer to install it: `claude plugin install vercel@claude-plugins-official --scope project`,
-   then start a new session (or run `/reload-plugins`). If the `claude` command isn't available
-   (the desktop app), the student types `/plugin` in the chat box and installs **vercel**.
-   Codex: skip this step.
+   then start a new conversation. If the `claude` command isn't found (the VS Code extension
+   doesn't always put it on the computer's PATH), skip this step. Codex: skip this step.
 
 **Pause.** Tell the student their Vercel username and ask: is that the account you just signed
 in to? Wait for "continue".
@@ -111,8 +112,10 @@ Goal: the student's keys saved on their computer and on Vercel, and their Pineco
      questions) → **API Keys** → copy the default key, or click **+ API Key**.
    - **A password for their site.** They'll share it with classmates, so not one they use
      anywhere else.
-2. When they're ready, run `npm run keys`. It opens a page in their browser. If no page opens,
-   give them the link it prints (a local address, not a secret).
+2. When they're ready, tell them a new tab titled **Your MBA Copilot keys** is about to open in
+   their browser: a page from their own computer, not a website, and the only place they ever
+   type their keys. Then run `npm run keys`. If no page opens, give them the link it prints (a
+   local address, not a secret).
 3. The student pastes their keys into the page, chooses the password and clicks **Save**. The
    page tests both keys, creates the Pinecone index `mba-copilot` (1024 dimensions) and sends
    the values to Vercel. Meanwhile the command waits; if it stops before they save, run it
@@ -128,24 +131,27 @@ for "continue".
 ## Stage 4 — File storage and access
 
 Goal: a private store for uploads, a site that isn't hidden behind Vercel's own login, and a
-fresh build with the keys.
+fresh build with the keys. You do all of this; the student only answers one question.
 
-1. The student creates the file store in the browser. Big PDFs and slide decks upload through
-   it; it must be **Private** so their documents never sit at a public address. Upload pieces
-   are deleted right after processing, so it stays within the free tier. Tell them:
-   1. In Vercel, open their **mba-copilot** project and click the **Storage** tab.
-   2. Click **Create Database**, choose **Blob**, and continue.
-   3. Name it `mba-copilot-files` and choose **Private** access. Create it.
-   4. When asked to connect it, pick their **mba-copilot** project with all environments
-      (Production, Preview, Development) ticked, and click **Connect**.
-2. Run `npm run doctor`. If it says Vercel's login wall blocks the site, tell the student: in
-   their project, open **Settings → Deployment Protection**, switch **Vercel Authentication**
-   off, and click **Save**. (Their copilot has its own password.)
-3. Run `npx vercel deploy --prod --yes` to rebuild the site with their keys (2–3 minutes). Note
+1. Run `npm run doctor` and read the file storage and site lines.
+2. **File store.** If the file storage line says there's no store, tell the student you're
+   creating a private file store: big PDFs and slide decks upload through it, it must be
+   **Private** so their documents never sit at a public address, and upload pieces are deleted
+   right after processing, so it stays within the free tier. Then run
+   `npx vercel blob create-store mba-copilot-files --access private --yes`. It creates the
+   store and connects it to their linked project for every environment. If that name is already
+   taken, use `mba-copilot-files-2`. If the line says the connected store is public, do what its
+   fix says.
+3. **Vercel's login wall.** If the site line says the login wall is on, explain that Vercel's
+   own login screen would keep classmates out and their copilot already has its own password.
+   Ask, then run `npx vercel project protection disable <project name> --sso` (the name from
+   stage 2).
+4. Run `npx vercel deploy --prod --yes` to rebuild the site with their keys (2–3 minutes). Note
    the web address it prints.
 
-**Pause.** Ask the student to look at the **Storage** tab: **mba-copilot-files** should be
-listed as **Private** and connected to their project. Wait for "continue".
+**Pause.** Ask the student to open their **mba-copilot** project on vercel.com and click the
+**Storage** tab: **mba-copilot-files** should be listed there, connected to their project. Wait
+for "continue".
 
 ## Stage 5 — Final check
 
@@ -165,8 +171,8 @@ them:
 ## Changing a key or the password
 
 Run `npm run keys` (boxes they leave empty keep their saved values), then
-`npx vercel deploy --prod --yes`: Vercel uses new values only after a rebuild. A new password
-also signs everyone else out.
+`npx vercel deploy --prod --yes`: Vercel uses new values only after a rebuild. After a new
+password, only the new one works for signing in; people already signed in stay signed in.
 
 ## If something fails
 

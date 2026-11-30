@@ -27,7 +27,8 @@
       "Bash(npx vercel project ls)",
       "Bash(npx vercel project list)",
       "Bash(npx vercel ls)",
-      "Bash(npx vercel deploy --prod --yes)"
+      "Bash(npx vercel deploy --prod --yes)",
+      "Bash(npx vercel blob create-store mba-copilot-files --access private --yes)"
     ],
     "deny": [
       "Read(.env)",

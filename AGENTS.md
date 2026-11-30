@@ -12,9 +12,10 @@ Built for Columbia Business School's "Generative AI for Business" course.
 
 ## Who you're helping
 
-Most people who open this repo are MBA students who forked it. Assume they are **not technical**:
-they may never have used a terminal, Git or an API key. Part of the course is learning to direct
-an agent and to check what it did, so:
+Most people who open this repo are MBA students who forked it. They work in VS Code, where you run
+as their Claude Code or Codex extension. Assume they are **not technical**: they may never have
+used a terminal, Git or an API key. Part of the course is learning to direct an agent and to check
+what it did, so:
 
 - Go one step at a time. Before each step, say in one sentence what you're about to do and why.
 - When they have to do something in a browser, say exactly where to click, using the words on
