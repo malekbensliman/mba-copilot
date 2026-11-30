@@ -1,0 +1,10 @@
+# Codex settings for this project. Codex reads them once you trust this folder.
+# Medium reasoning keeps setup quick and cheap; the setup steps don't need more.
+model_reasoning_effort = "medium"
+
+# Setup has to reach the internet (npm, Vercel, Pinecone, the AI endpoint), which
+# Codex's default sandbox blocks. Writes stay limited to this folder.
+sandbox_mode = "workspace-write"
+
+[sandbox_workspace_write]
+network_access = true

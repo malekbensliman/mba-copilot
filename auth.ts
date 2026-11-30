@@ -15,12 +15,13 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         password: { label: 'Password', type: 'password' },
       },
       async authorize(credentials) {
-        if (!credentials?.password) {
-          return null;
+        const expected = process.env.AUTH_PASSWORD;
+        if (!expected) {
+          // A missing password is a setup problem, not a wrong guess. Throwing makes
+          // Auth.js report a server error, which the sign-in page words differently.
+          throw new Error('AUTH_PASSWORD is not set');
         }
-
-        // Check if password matches
-        if (credentials.password !== process.env.AUTH_PASSWORD) {
+        if (!credentials?.password || credentials.password !== expected) {
           return null;
         }
 

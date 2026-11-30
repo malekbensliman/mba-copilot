@@ -5,19 +5,23 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Suspense } from 'react';
 
+import { signInErrorMessage } from '@/lib/auth-errors';
+
 function ErrorContent() {
   const searchParams = useSearchParams();
   const error = searchParams.get('error');
 
   const errorMessages: Record<string, string> = {
-    Configuration: 'There is a problem with the server configuration.',
     AccessDenied: 'You do not have permission to sign in.',
     Verification: 'The verification token has expired or has already been used.',
-    Default: 'An error occurred during authentication.',
-    CredentialsSignin: 'Invalid password. Please try again.',
   };
 
-  const errorMessage = error ? errorMessages[error] || errorMessages.Default : errorMessages.Default;
+  // Anything else is a wrong password or a site that isn't set up yet; the helper
+  // tells the two apart.
+  const errorMessage =
+    (error && errorMessages[error]) ||
+    signInErrorMessage(error ?? 'Configuration') ||
+    'An error occurred during authentication.';
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-slate-50 p-4">

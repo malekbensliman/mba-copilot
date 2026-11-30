@@ -5,6 +5,8 @@ import { signIn } from 'next-auth/react';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 
+import { signInErrorMessage } from '@/lib/auth-errors';
+
 export default function SignInPage() {
   const [password, setPassword] = useState('');
   const [isLoading, setIsLoading] = useState(false);
@@ -22,8 +24,9 @@ export default function SignInPage() {
         redirect: false,
       });
 
-      if (result?.error) {
-        setError('Invalid password. Please try again.');
+      const message = signInErrorMessage(result?.error);
+      if (message) {
+        setError(message);
       } else if (result?.ok) {
         router.push('/');
         router.refresh();

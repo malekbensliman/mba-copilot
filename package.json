@@ -20,6 +20,8 @@
     "check:live": "uv run --env-file .env python scripts/live_check.py",
     "requirements": "uv export --format requirements-txt --no-dev --no-hashes --no-emit-project -o requirements.txt",
     "env:push": "node scripts/push-env-to-vercel.mjs",
+    "keys": "node scripts/keys.mjs",
+    "doctor": "node scripts/doctor.mjs",
     "clean": "node scripts/clean.mjs",
     "nuke": "node scripts/clean.mjs --all"
   },
