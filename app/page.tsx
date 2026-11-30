@@ -32,6 +32,14 @@ import type {
 } from './types';
 import { DEFAULT_SETTINGS } from './types';
 import { summarizeUploads } from '@/lib/upload-summary';
+import {
+  DESELECTED_KEY,
+  deselectedOf,
+  restoreSelection,
+  retrievalScope,
+  scopeLabel,
+} from '@/lib/selection';
+import { FOLDERS_KEY, type DocMove } from '@/lib/tree-moves';
 
 // Chunks embedded per /embed-batch request. A whole batch's text stays well
 // under Vercel's 4.5MB body limit, and each request finishes well under the
@@ -69,12 +77,38 @@ async function embedInBatches(
   }
 }
 
+/** A list of strings kept in this browser's localStorage, or [] when missing or invalid. */
+function readStoredList(key: string): string[] {
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(key) ?? '[]');
+    return Array.isArray(parsed)
+      ? parsed.filter((item): item is string => typeof item === 'string' && item.length > 0)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Store a list of strings in localStorage; storage can be unavailable (private mode, quota). */
+function writeStoredList(key: string, list: string[]): void {
+  try {
+    localStorage.setItem(key, JSON.stringify(list));
+  } catch {
+    // The change still applies for this visit.
+  }
+}
+
 export default function Home() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [documents, setDocuments] = useState<Document[]>([]);
   const [selectedDocIds, setSelectedDocIds] = useState<string[]>([]);
+  // Folders the student created that hold no documents yet (kept in this browser).
+  const [folders, setFolders] = useState<string[]>([]);
+  // Questions wait for the document list: until it loads, the ticks can't be honoured.
+  const [documentsLoaded, setDocumentsLoaded] = useState(false);
+  const [documentsError, setDocumentsError] = useState<string | null>(null);
   const [isUploading, setIsUploading] = useState(false);
   const [uploadStatus, setUploadStatus] = useState<string | null>(null);
   // Why the last upload failed. Unlike `error`, it stays until dismissed: the fix it
@@ -131,21 +165,28 @@ export default function Home() {
       const res = await fetch('/api/backend/documents');
       if (res.ok) {
         const data: DocumentsResponse = await res.json();
-        setDocuments(data.documents || []);
-        // Auto-select all documents by default
-        setSelectedDocIds((data.documents || []).map((d) => d.id));
+        const docs = data.documents || [];
+        setDocuments(docs);
+        // Tick every document except the ones the student unticked on an earlier visit.
+        setSelectedDocIds(restoreSelection(docs.map((d) => d.id), readStoredList(DESELECTED_KEY)));
+        setDocumentsLoaded(true);
+        setDocumentsError(null);
+        return;
       }
+      console.error('Failed to fetch documents:', res.status);
     } catch (err) {
       console.error('Failed to fetch documents:', err);
     }
+    setDocumentsError("Couldn't load your documents. Reload the page to try again.");
   }, []);
 
-  // Load settings on mount
+  // Load settings and the student's empty folders on mount
   useEffect(() => {
     // localStorage only exists in the browser, so it can't seed the initial
     // (server-rendered) state; syncing it in once after mount is intended.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setSettings(loadSettings());
+    setFolders(readStoredList(FOLDERS_KEY));
   }, []);
 
   // Fetch documents on mount
@@ -181,6 +222,10 @@ export default function Home() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!input.trim() || isLoading) return;
+    // undefined searches every document, [] none, and null means the document list
+    // hasn't loaded, so the ticks can't be honoured yet (see lib/selection.ts).
+    const scope = retrievalScope(selectedDocIds, documents.map((d) => d.id), documentsLoaded);
+    if (scope === null) return;
 
     const userMessage = input.trim();
     setInput('');
@@ -196,9 +241,7 @@ export default function Home() {
           message: userMessage,
           history: messages.map(({ role, content }) => ({ role, content })), // Only send role and content, not sources
           settings: settings,
-          document_ids: selectedDocIds.length > 0 && selectedDocIds.length < documents.length
-            ? selectedDocIds
-            : undefined, // undefined means search all
+          document_ids: scope,
         }),
       });
 
@@ -512,6 +555,52 @@ export default function Home() {
     e.target.value = '';
   };
 
+  // Every tick change the student makes goes through here, so what they unticked is
+  // remembered across reloads. Only a user change writes it: the empty first render
+  // can't wipe the stored list.
+  const changeSelection = (ids: string[]) => {
+    setSelectedDocIds(ids);
+    writeStoredList(DESELECTED_KEY, deselectedOf(documents.map((d) => d.id), ids));
+  };
+
+  const changeFolders = (paths: string[]) => {
+    setFolders(paths);
+    writeStoredList(FOLDERS_KEY, paths);
+  };
+
+  // Save new paths for documents (moves between folders, folder renames). Resolves to a
+  // message for the student when something didn't move, or null once all of it did.
+  const moveDocuments = async (moves: DocMove[]): Promise<string | null> => {
+    try {
+      const res = await fetch('/api/backend/documents/move', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ moves }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        return `${data.detail || data.error || 'Moving failed.'} Reload the page to see where your documents are.`;
+      }
+      const moved: string[] = data.moved ?? [];
+      const newPaths = new Map(
+        moves.filter((m) => moved.includes(m.document_id)).map((m) => [m.document_id, m.filename]),
+      );
+      // Optimistic, like uploads and deletes: Pinecone applies the change asynchronously.
+      setDocuments((prev) =>
+        prev.map((d) => {
+          const filename = newPaths.get(d.id);
+          return filename ? { ...d, filename } : d;
+        }),
+      );
+      const missing: string[] = data.not_found ?? [];
+      return missing.length > 0
+        ? `${missing.length} document${missing.length === 1 ? ' was' : 's were'} not found. Reload the page.`
+        : null;
+    } catch {
+      return 'Moving failed. Check your connection, then reload the page to see where your documents are.';
+    }
+  };
+
   const deleteDocument = async (id: string) => {
     try {
       const res = await fetch(`/api/backend/documents/${id}`, { method: 'DELETE' });
@@ -533,9 +622,7 @@ export default function Home() {
     'What are the practical applications mentioned?',
   ];
 
-  const searchScope = selectedDocIds.length === 0 || selectedDocIds.length === documents.length
-    ? 'all documents'
-    : `${selectedDocIds.length} selected document${selectedDocIds.length !== 1 ? 's' : ''}`;
+  const searchScope = scopeLabel(selectedDocIds, documents.map((d) => d.id), documentsLoaded);
 
   const handleNewChat = () => {
     if (messages.length > 0 && !confirm('Start a new chat? Current conversation will be cleared.')) {
@@ -693,18 +780,16 @@ export default function Home() {
 
           {/* Document Tree */}
           <div className="flex-1 overflow-y-auto p-4">
-            {documents.length === 0 ? (
-              <p className="text-sm text-slate-400 text-center py-4">
-                No documents yet. Upload some to get started!
-              </p>
-            ) : (
-              <DocumentTree
-                documents={documents}
-                selectedIds={selectedDocIds}
-                onSelectionChange={setSelectedDocIds}
-                onDelete={deleteDocument}
-              />
-            )}
+            {/* Always shown, so a student can create folders before uploading anything */}
+            <DocumentTree
+              documents={documents}
+              selectedIds={selectedDocIds}
+              onSelectionChange={changeSelection}
+              onDelete={deleteDocument}
+              folders={folders}
+              onFoldersChange={changeFolders}
+              onMove={moveDocuments}
+            />
           </div>
 
           {/* Resize Handle */}
@@ -899,18 +984,22 @@ export default function Home() {
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
                 placeholder={
-                  documents.length === 0
-                    ? 'Upload documents to get started...'
-                    : `Ask about ${searchScope}...`
+                  !documentsLoaded
+                    ? (documentsError ?? 'Loading your documents...')
+                    : documents.length === 0
+                      ? 'Upload documents to get started...'
+                      : searchScope === 'no documents'
+                        ? 'No documents ticked: tick one in the sidebar to search it...'
+                        : `Ask about ${searchScope}...`
                 }
                 className="flex-1 px-4 py-3 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-columbia-500 focus:border-transparent transition-shadow"
                 disabled={isLoading}
               />
               <button
                 type="submit"
-                disabled={!input.trim() || isLoading}
+                disabled={!input.trim() || isLoading || !documentsLoaded}
                 className="px-4 py-3 bg-columbia-600 text-white rounded-xl hover:bg-columbia-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-                title="Send message"
+                title={documentsLoaded ? 'Send message' : 'Waiting for your documents to load'}
               >
                 <Send className="w-5 h-5" />
               </button>
