@@ -197,7 +197,7 @@ async function checkVercel() {
   if (connected.length === 0) {
     fail(
       'Private file storage is connected',
-      'On vercel.com, open your project → Storage → Create → Blob. Choose Private, then connect it to this project.',
+      'Ask your agent to run "npx vercel blob create-store mba-copilot-files --access private --yes": it creates a private store and connects it to this project.',
     );
   } else {
     const access = await Promise.all(
@@ -210,7 +210,7 @@ async function checkVercel() {
     else {
       fail(
         'Private file storage is connected',
-        'Your connected Blob store is public, so uploaded documents could be opened by anyone with a link. Create a Private Blob store (Storage → Create → Blob → Private), connect it, and disconnect the public one.',
+        'Your connected Blob store is public, so uploaded documents could be opened by anyone with a link. Ask your agent to run "npx vercel blob create-store mba-copilot-private --access private --yes", then disconnect the public store on vercel.com (your project → Storage).',
       );
     }
   }
@@ -232,7 +232,7 @@ async function checkVercel() {
   else if (site === 'wall') {
     fail(
       'Your site is up',
-      'Vercel’s login wall is on, so classmates can’t reach your sign-in page. On vercel.com, open your project → Settings → Deployment Protection, turn off Vercel Authentication, and save.',
+      `Vercel’s login wall is on, so classmates can’t reach your sign-in page. Your copilot has its own password, so ask your agent to run "npx vercel project protection disable ${project.name} --sso".`,
     );
   } else if (site === 'missing') {
     fail('Your site is up', 'There is no live version yet. Ask your agent to run "npx vercel deploy --prod --yes".');

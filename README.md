@@ -20,60 +20,140 @@ Your personal AI assistant for MBA coursework. Upload your course materials and 
 
 ## Quick Start (For Students)
 
-You'll set up your own copilot with a coding agent: an AI assistant that runs on your computer and can take actions for you. You create the accounts and enter your own keys; the agent does the rest. It stops after each stage so you can check what it did. You don't need to know how to code. Plan for about 45 minutes.
+You'll create a few free accounts and get your keys in your browser. Then the agent you use in VS Code (Claude Code or Codex) does the technical setup with you. **No coding required.**
 
-### Before you start (in your browser)
+### Step 1: Create your accounts (10 minutes)
 
-1. **GitHub.** Create a free account at <a href="https://github.com/signup" target="_blank">github.com</a> if you don't have one.
-2. **Fork this repo.** Open <a href="https://github.com/malekbensliman/mba-copilot" target="_blank">github.com/malekbensliman/mba-copilot</a>, click **Fork** (top right), then **Create fork**. This makes your own copy at `github.com/YOUR-NAME/mba-copilot`.
-3. **Vercel** (hosts your site). Sign up at <a href="https://vercel.com/signup" target="_blank">vercel.com</a> on the free **Hobby** plan, with **Continue with GitHub**.
-4. **Pinecone** (stores your documents' text). Create a free account at <a href="https://app.pinecone.io" target="_blank">app.pinecone.io</a>; you can skip the optional questions.
-5. **Your AI key.** Columbia students: get yours at <a href="https://cbsai.business.columbia.edu" target="_blank">cbsai.business.columbia.edu</a>. Otherwise, create an OpenAI key at <a href="https://platform.openai.com/api-keys" target="_blank">platform.openai.com</a> (pay-as-you-go, about $1–5 a semester). Keep the page open; you'll paste the key later, into a secure page, not into the chat.
-6. **Your agent.** Install the <a href="https://claude.ai/download" target="_blank">Claude desktop app</a> and sign in; you'll use its **Code** feature. Codex works too.
+1. **GitHub:** create a free account at <a href="https://github.com/signup" target="_blank">github.com</a> if you don't have one.
+2. **Vercel** (hosts your site): sign up at <a href="https://vercel.com/signup" target="_blank">vercel.com</a> on the free **Hobby** plan, with **Continue with GitHub**.
+3. **Pinecone** (stores your documents' text): create a free account at <a href="https://app.pinecone.io" target="_blank">app.pinecone.io</a>. You can "Skip" the optional account questions.
 
-### Set up with your agent
+### Step 2: Fork the repo
 
-1. In the app, start a new Code session in your **Documents** folder and type (with your GitHub username instead of YOUR-NAME):
+Go to the [MBA Copilot repository](https://github.com/malekbensliman/mba-copilot) and click **Fork** (top right), then **Create fork**. This creates your own copy at `github.com/YOUR_USERNAME/mba-copilot`.
 
-   > Clone https://github.com/YOUR-NAME/mba-copilot for me
+### Step 3: Get your keys (5 minutes)
 
-2. When it's done, start a **new** session in the new **mba-copilot** folder (inside Documents) and type:
+Keep these pages open. During setup you'll paste the keys into a page on your computer, never into the chat.
 
-   > Set up my MBA Copilot
+**Your AI key.** You have two options:
 
-3. Follow along. The agent works in five stages and pauses after each one with one thing for you to check. When it looks right, say **continue**. If you stop halfway, open the folder again later and type *Set up my MBA Copilot*: it picks up where you left off. (Before Node is installed you may see a notice about a skipped "hook", a safety check that needs Node. That's expected.)
+- **Option A — Columbia Business School's endpoint (recommended for students):** get your key at <a href="https://cbsai.business.columbia.edu" target="_blank">cbsai.business.columbia.edu</a>.
+- **Option B — your own OpenAI account:** go to <a href="https://platform.openai.com/api-keys" target="_blank">platform.openai.com</a>, sign in, and click **Create new secret key**. You'll be charged based on usage (~$1–5/semester).
 
-| Stage | What happens | What you check |
-| --- | --- | --- |
-| 1. Tools | It installs what's missing (it asks first) and signs you in to Vercel | Your Vercel username |
-| 2. Vercel project | You import your fork on vercel.com; the agent links your folder to it | Your project on the Vercel dashboard |
-| 3. Keys | A page opens in your browser: paste your two keys and choose a password for your site. It tests the keys, creates your Pinecone index and sends everything to Vercel | Index **mba-copilot** (1024 dimensions) in Pinecone |
-| 4. Files & access | You create a private file store in Vercel (for big PDFs); the agent rebuilds your site | The private store in Vercel's **Storage** tab |
-| 5. Final check | The agent checks every part; you sign in, upload a PDF and ask a question | Your copilot answers |
+**Your Pinecone key.** In <a href="https://app.pinecone.io" target="_blank">Pinecone</a>, copy your default API key, or create one under **API Keys → + API Key**.
 
-**Your keys never go into the chat.** You type them only into the key page, which saves them on your computer and sends them to Vercel. If you paste a key into the chat by mistake, create a new key on that site, delete the old one, and enter the new one in the key page.
+### Step 4: Copy your fork to your computer
 
-**If something goes wrong,** ask your agent to run `npm run doctor`. It checks every part of your setup and says how to fix what's wrong. Its output contains no keys or passwords, so you can send it to your instructor.
+You have two options. Both copy your fork into a new **mba-copilot** folder and open it in VS Code.
 
-> No agent? Every step is written out in [`.agents/skills/setup-copilot/SKILL.md`](.agents/skills/setup-copilot/SKILL.md); you can follow it yourself in a terminal.
+**Option A — VS Code's menus (recommended):**
 
-### Signing in and sharing
+1. In VS Code, click **File → New Window**. On the Welcome page that opens, click **Clone Git Repository…** (if the Welcome page doesn't open, click **Help → Welcome**).
+2. In the box that appears at the top of VS Code, click **Clone from GitHub**. If VS Code says *The extension 'GitHub' wants to sign in using GitHub*, click **Allow**, sign in to GitHub in the browser page that opens (and authorize VS Code if asked), then come back to VS Code.
+3. A list of your GitHub repositories appears. Pick **YOUR_USERNAME/mba-copilot**: your own copy, not *malekbensliman/mba-copilot*.
+4. A window asks where to put it. Go to the folder where you want it (for example **Documents**) and click **Select as Repository Destination**. Don't create a new folder for it: VS Code creates the **mba-copilot** folder inside the one you pick.
+5. When VS Code asks whether to open the repository, click **Open**.
 
-- Open your site's address (it ends in `.vercel.app`; your agent gives it to you, and it's on your Vercel dashboard). Type your password, and you stay signed in for 30 days.
-- To share your copilot, give someone the address and the password.
-- To change the password (which signs everyone else out), ask your agent: *Change my copilot's password*. It opens the key page again, then rebuilds your site.
+**Option B — the terminal:**
 
-### Getting course updates
+1. In VS Code, click **Terminal → New Terminal**.
+2. In the terminal, go to the folder where you want it (for example your Documents folder), then clone your fork, with your GitHub username instead of `YOUR_USERNAME`:
 
-Fixes and new features reach your copy only when you sync it:
+   ```bash
+   cd ~/Documents
+   git clone https://github.com/YOUR_USERNAME/mba-copilot.git
+   ```
+
+3. In VS Code's menu, click **File → Open Folder…** and open the new **mba-copilot** folder inside the folder you chose.
+
+**Then trust the folder.** When VS Code asks *Do you trust the authors of the files in this folder?*, click **Yes, I trust the authors**. If you see a **Restricted Mode** bar at the top instead, click **Manage**, then **Trust**.
+
+If **Clone Git Repository…** doesn't appear (or the terminal can't find `git`), Git isn't installed yet: ask your agent to *install Git for me*, then quit and reopen VS Code and start this step again.
+
+### Step 5: Set it up with your agent (about 30 minutes)
+
+Open your agent's chat in VS Code (Claude Code or Codex) and type:
+
+> Set up my MBA Copilot
+
+Your agent works through the five stages below, one at a time. After each stage, it stops and tells you what to check; when it looks right, type **continue**. Whenever it needs you to do something, it tells you exactly where to click. If your agent's panel asks permission to run a command, allow it when it matches what your agent just said it would do.
+
+#### Stage 1: Tools on your computer
+
+- **What your agent does:** checks which tools your computer is missing (such as Node.js) and installs them, then starts your sign-in to Vercel.
+- **What you do:**
+  1. Each time your agent asks to install something, reply **yes**. On a Mac, it may ask you to download the Node.js installer instead: open the downloaded file and click through it.
+  2. If your computer asks for its own password, type it in your computer's window, never in the chat.
+  3. If your agent asks you to restart VS Code, quit it completely, open it again and type *continue setup*.
+  4. For Vercel, a page opens in your browser (or your agent gives you a link and a code). Sign in with **Continue with GitHub** and confirm, then go back to VS Code.
+- **What you check:** your agent tells you your Vercel username. Make sure it's yours.
+
+#### Stage 2: Your Vercel project
+
+- **What your agent does:** gives you a link to Vercel's import page. Once you've imported your fork there, it links your **mba-copilot** folder to your new Vercel project.
+- **What you do:**
+  1. Open the link (vercel.com/new). Under **Import Git Repository**, find **mba-copilot** and click **Import**. If it isn't listed, click **Adjust GitHub App Permissions** and give Vercel access to your mba-copilot repository.
+  2. Leave every setting as it is and click **Deploy**.
+  3. The first build may end with an error: that's expected, because your site doesn't have your keys yet. Go back to VS Code and tell your agent you're done.
+- **What you check:** at vercel.com/dashboard, your **mba-copilot** project is listed.
+
+#### Stage 3: Your keys
+
+- **What your agent does:** opens the key page: a new tab in your web browser, titled **Your MBA Copilot keys**. This page comes from your own computer (its address starts with `http://127.0.0.1`), not from a website, and it's the only place you ever type your keys.
+- **What you do:** on the key page,
+  1. Under **Where does your AI key come from?**, pick **Columbia (CBS) key** or **My own OpenAI key**.
+  2. Paste your AI key into the **AI key** box and your Pinecone key into the **Pinecone key** box (see Step 3).
+  3. In **Password for your site**, type the password you'll use to sign in to your copilot: at least 8 characters, and not one you use anywhere else.
+  4. Click **Save and test my keys** and wait up to a minute. The page tests your keys, creates your Pinecone index and sends everything to your Vercel project.
+  5. When it says **All set**, close the tab and go back to VS Code. If a line shows ✗ instead, do what it says, then click **Save and test my keys** again (boxes you leave empty keep what you already saved).
+- **What you check:** at app.pinecone.io, under **Database → Indexes**, there's an index named **mba-copilot** with **1024** dimensions. The key page created it for you.
+
+#### Stage 4: File storage and access
+
+- **What your agent does:** creates a private file store on Vercel (big PDFs and slide decks upload through it) and connects it to your project. If Vercel's own login screen would keep classmates out of your site, it asks you, then turns that screen off: your copilot has its own password. Then it rebuilds your site with your keys (2–3 minutes).
+- **What you do:** reply **yes** if your agent asks to turn off Vercel's login screen.
+- **What you check:** at vercel.com, open your **mba-copilot** project and click the **Storage** tab: **mba-copilot-files** is listed.
+
+#### Stage 5: Final check
+
+- **What your agent does:** checks every part of your setup and gives you your site's address (it ends in `.vercel.app`).
+- **What you do:**
+  1. Open that address in your browser, type your site's password and click **Sign In**.
+  2. Drag a short PDF from one of your courses onto the **Drag & drop files** box in the sidebar (or click the box and pick the file), and wait until it finishes uploading.
+  3. Type a question about it in the chat box and press **Enter**.
+- **What you check:** your copilot answers using your document.
+
+If you stop halfway, open the **mba-copilot** folder in VS Code later (**File → Open Recent**) and type *Set up my MBA Copilot* again. Your agent picks up where you left off.
+
+**Important:** your keys never go into the chat. You type them only into the key page, which saves them on your computer and sends them to Vercel. If you paste a key into the chat by mistake, create a new key on that site, delete the old one, and enter the new one in the key page.
+
+### Step 6: Sign In
+
+1. Go to your site's address. It ends in `.vercel.app`; your agent gives it to you, and it's on your Vercel dashboard.
+2. Enter the password you chose on the key page.
+3. Click **Sign In**.
+4. You're in! You'll stay logged in for 30 days.
+
+**Note:** Anyone with your password can access the app. Keep it secure!
+
+### Step 7: Managing Access
+
+**To share access with someone:** give them your site's address and your password (via a secure channel).
+
+**To change your password:** ask your agent to *change my copilot's password*. It opens the key page for the new password, then rebuilds your site. From then on, only the new password works for signing in. People who are already signed in stay signed in.
+
+### Step 8: Making Updates (Auto-Deploy)
+
+Vercel automatically rebuilds your site whenever your fork on GitHub changes (2–3 minutes).
+
+**To get updates from the course repo** (fixes and new features):
 
 1. Open your fork on GitHub.
 2. Click **Sync fork**, then **Update branch**.
-3. Vercel rebuilds your site by itself (2–3 minutes).
+3. Vercel redeploys automatically.
 
-If GitHub reports conflicts, one of your own edits overlaps the update. Choose **Open pull request** to resolve them, not **Discard commits**, which deletes your edits.
-
-Changes you make to your fork on GitHub (or that you publish from your computer) also rebuild your site automatically.
+If GitHub reports conflicts, one of your edits overlaps the update. Choose **Open pull request** to resolve them, not **Discard commits**, which deletes your edits.
 
 ---
 
@@ -91,7 +171,7 @@ The [Quick Start](#quick-start-for-students) above is written for **students** f
    ```
 3. **Set up local development** — follow [Local Development](#local-development) below to install Node + uv (Windows or macOS), enter your keys with `npm run keys`, and run `npm run dev:all` to verify everything works locally.
 4. **Customize** as needed — see [Customization](#customization) for the AI model, system prompt, RAG settings, and colors.
-5. **Deploy your own copy** — open your clone with your coding agent and say *Set up my MBA Copilot*, as in the student [Quick Start](#quick-start-for-students).
+5. **Deploy your own copy** — open your clone in VS Code and tell your agent *Set up my MBA Copilot*, as in the student [Quick Start](#quick-start-for-students).
 6. **Distribute** — change the fork link in this README's Quick Start to your repository, then share its URL with students; they fork yours and follow the Quick Start.
 
 ### Optional: set your course's defaults
@@ -293,7 +373,7 @@ colors: {
 
 ## Troubleshooting
 
-**First step for any problem:** ask your agent to run `npm run doctor` (or run it yourself in the project folder). It checks your keys, your Pinecone index, the values on Vercel, the file store and your site, and says how to fix each problem it finds.
+**First step for any problem:** ask your agent to run `npm run doctor`. It checks your keys, your Pinecone index, the values on Vercel, the file store and your site, and says how to fix each problem it finds.
 
 ### Local Development Issues
 
@@ -327,13 +407,13 @@ npm run setup
 
 **A "Setup needs attention" banner appears after you sign in**
 
-- The app's own checks found a misconfigured key, index, or store, and the banner names what to fix. Fix it (keys: `npm run keys`; file store: Vercel → **Storage**), then rebuild: `npx vercel deploy --prod --yes`, or **Redeploy** the latest deployment in Vercel. Vercel only uses new values after a rebuild.
+- The app's own checks found a misconfigured key, index, or store, and the banner names what to fix. Ask your agent to fix it (for a key, it opens the key page; for the file store, it creates or replaces it) and to rebuild your site. Vercel only uses new values after a rebuild.
 
 **Pinecone errors**
 
-- **Dimension mismatch** — the index must be exactly **1024** dimensions to match `text-embedding-3-large`. Delete the index in the Pinecone console, then run `npm run keys` again: it creates a correct one.
+- **Dimension mismatch** — the index must be exactly **1024** dimensions to match `text-embedding-3-large`. Delete the index in the Pinecone console, then ask your agent to run `npm run keys` again: it creates a correct one.
 - **Index not found** — `PINECONE_INDEX` must match the index name exactly (case-sensitive); `npm run keys` creates `mba-copilot` if it's missing.
-- **Invalid API key** — create a new key in the Pinecone console and enter it with `npm run keys`.
+- **Invalid API key** — create a new key in the Pinecone console, then ask your agent to *change my Pinecone key*: it opens the key page.
 
 **Upload fails**
 
@@ -343,7 +423,7 @@ npm run setup
 
 **API errors**
 
-- Run `npm run doctor`. To replace a key, run `npm run keys`, then rebuild (`npx vercel deploy --prod --yes`).
+- Ask your agent to run `npm run doctor`. To replace a key, ask your agent to change it: it opens the key page, then rebuilds your site.
 - Check Vercel → Functions logs for the underlying error.
 
 ### Authentication Issues
@@ -356,7 +436,7 @@ npm run setup
 
 **Can't sign in at all, or another error appears**
 
-- Run `npm run doctor`: it checks that `AUTH_SECRET` and `AUTH_PASSWORD` are set on Vercel.
+- Ask your agent to run `npm run doctor`: it checks that `AUTH_SECRET` and `AUTH_PASSWORD` are set on Vercel.
 - Clear your browser's cookies for the site and try again.
 
 **Session expires too quickly:**
@@ -367,7 +447,7 @@ npm run setup
 
 ### Getting Help
 
-1. Run `npm run doctor` and send its output to your instructor (it contains no keys or passwords)
+1. Ask your agent to run `npm run doctor`, and send its output to your instructor (it contains no keys or passwords)
 2. Check the Vercel function logs for error details
 3. Open an issue on this repository, or ask in the course discussion forum
 
