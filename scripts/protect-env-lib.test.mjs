@@ -186,6 +186,20 @@ test('security review round 3: redirects, heredocs, find, wrapper bodies and run
   }
 });
 
+test('security review round 4: negated find filters, -c --, deep nesting, <> redirects', () => {
+  for (const command of [
+    "find . ! -name '*.md' -exec cat {} +",
+    "find . -name '*.md' -o -exec cat {} +",
+    "bash -c -- 'cat .e*'",
+    'bash -c "cat \\".env\\""',
+    'cat <>.env',
+  ]) {
+    blocked(command);
+  }
+  // Too deep to follow: refuse rather than guess.
+  assert.ok(blockReason("bash -c 'cat .e*'", 3));
+});
+
 test('a substitution inside double quotes still runs, so it is still checked', () => {
   blocked('echo "$(cat .env)"');
   blocked('echo "`cat .env`"');

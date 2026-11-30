@@ -260,10 +260,10 @@ function globReachesSecret(arg, dotMatches = false) {
 /** An argument that names a secret file, directly or through a wildcard. */
 const namesSecret = (arg) => SECRET_FILE.test(arg) || globReachesSecret(arg);
 
-/** `… < .env`, `0<.env` and the like. */
+/** `… < .env`, `0<.env`, `<>.env`, `<&` and the like (not `<<` heredocs). */
 const redirectsFromSecret = (words) =>
   words.some((word, i) =>
-    /^\d*<$/.test(word)
+    /^\d*<[>&]?$/.test(word)
       ? namesSecret(words[i + 1] ?? '')
       : /^\d*<[^<&]/.test(word) && namesSecret(word.replace(/^\d*</, '')),
   );
@@ -308,11 +308,14 @@ function searchReason(verb, args) {
   return null;
 }
 
-/** Strip one level of matching quotes from a word. */
-const unquote = (word) =>
-  word.length >= 2 && (word[0] === "'" || word[0] === '"') && word.endsWith(word[0])
-    ? word.slice(1, -1)
-    : word;
+/** Strip one level of matching quotes from a word, undoing double-quote escapes. */
+function unquote(word) {
+  if (word.length < 2 || !(word[0] === "'" || word[0] === '"') || !word.endsWith(word[0])) {
+    return word;
+  }
+  const inner = word.slice(1, -1);
+  return word[0] === '"' ? inner.replace(/\\(["\\$`\n])/g, '$1') : inner;
+}
 
 const FIND_NAME_TESTS = new Set(['-name', '-iname', '-path', '-ipath', '-wholename', '-iwholename']);
 const FIND_REGEX_TESTS = new Set(['-regex', '-iregex']);
@@ -337,7 +340,9 @@ function findReason(args) {
   }
   if (args.some(namesSecret)) return FILE_REASON;
   const runs = args.some((arg) => /^-(exec|execdir|ok|okdir)$/.test(arg));
-  return runs && !filtered ? FILE_REASON : null;
+  // `!`, -not, -o and -or can turn a name filter into "everything else", .env included.
+  const loosened = args.some((arg) => ['!', '-not', '-o', '-or'].includes(arg));
+  return runs && (!filtered || loosened) ? FILE_REASON : null;
 }
 
 /** Shells whose `-c` argument is a command line of its own. */
@@ -356,7 +361,10 @@ function innerCommand(rawWords) {
   const args = words.slice(1);
   if (SHELLS.has(verb)) {
     const at = args.findIndex((arg) => /^-\w*c$/.test(arg) || /^-command$/i.test(arg));
-    return at !== -1 && args[at + 1] !== undefined ? unquote(args[at + 1]) : null;
+    if (at === -1) return null;
+    let script = at + 1;
+    while (args[script] === '--') script += 1;
+    return args[script] !== undefined ? unquote(args[script]) : null;
   }
   if (verb === 'cmd') {
     const at = args.findIndex((arg) => /^\/[ck]$/i.test(arg));
@@ -433,7 +441,9 @@ export function blockReason(command, depth = 0) {
   for (const words of segments) {
     const reason = segmentReason(words);
     if (reason) return reason;
-    const inner = depth < 3 ? innerCommand(words) : null;
+    const inner = innerCommand(words);
+    // Nested deeper than this is no ordinary command: refuse rather than guess.
+    if (inner && depth >= 3) return FILE_REASON;
     const innerReason = inner ? blockReason(inner, depth + 1) : null;
     if (innerReason) return innerReason;
   }
