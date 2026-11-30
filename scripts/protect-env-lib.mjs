@@ -4,10 +4,15 @@
  * pulled from Vercel. The Claude Code hook in `.claude/hooks/protect-env.mjs` uses it;
  * it is pure so `node --test` covers it.
  *
- * It looks at what each sub-command does, not at the words in it: `.env` handed to a
- * command that reads files is blocked, `.env` in a commit message or an `echo` is not.
- * It is one layer of several (permission rules, AGENTS.md, the key page); a determined
- * command can still get past a pattern list.
+ * It reads a command the way a POSIX shell would, far enough to find each sub-command
+ * and its words, and judges what each one does: `.env` handed to a command that reads
+ * files is blocked, `.env` in a commit message or an `echo` is not. Shell wrappers
+ * (`bash -c`, `eval`, …) are judged on their raw text, and a command whose quotes don't
+ * balance gets the strict whole-line check.
+ *
+ * It is a seatbelt for a cooperative agent, not a sandbox: an agent set on reading the
+ * file could write a script that does it. The real protections are that keys never
+ * enter the chat (the key page), the permission rules, and AGENTS.md.
  */
 
 const HINT =
@@ -16,7 +21,7 @@ const HINT =
 const FILE_REASON = `This command would read or copy the secret keys file (.env). ${HINT}`;
 const ENV_REASON = `This command would print secret keys from the environment. ${HINT}`;
 const SEARCH_REASON =
-  `This search would open the secret keys file (.env) and could print keys. ` +
+  'This search would open the secret keys file (.env) and could print keys. ' +
   `Use rg without --no-ignore/-uu (it skips .env) or your own search tool. ${HINT}`;
 const VERCEL_REASON =
   `Keys reach Vercel only through this project's scripts, never typed in or pulled into files. ${HINT}`;
@@ -32,13 +37,10 @@ const HARMLESS = [
 /** `.env` or `.env.<anything>` except the `.env.example` template, also inside `.vercel/`. */
 const SECRET_FILE = /(^|[\s'"=(/\\])\.env(?!\.example\b)(\.[\w.-]+)?(?=$|[\s'"`;|&)<>,])/;
 
-/** Input redirected from a secret file: `… < .env`. */
-const SECRET_REDIRECT = /(^|[^<])<\s*['"]?(\.[\\/])?\.env(?!\.example\b)(\.[\w.-]+)?(?=$|[\s'"`;|&)<>,])/;
-
 /** A shell or PowerShell reference to a variable whose name marks it as secret. */
 const SECRET_VARIABLE = /\$\{?(env:)?\w*(KEY|SECRET|PASSWORD|TOKEN)\w*/i;
 
-/** Commands that open the files named in their arguments (or run code that could). */
+/** Commands that open the files named in their arguments, or run code that could. */
 const READERS = new Set([
   'cat', 'less', 'more', 'head', 'tail', 'bat', 'batcat', 'nl', 'tac', 'awk', 'gawk', 'mawk',
   'sed', 'cut', 'sort', 'uniq', 'diff', 'cmp', 'comm', 'paste', 'strings', 'xxd', 'hexdump',
@@ -46,7 +48,14 @@ const READERS = new Set([
   'source', '.', 'cp', 'copy', 'copy-item', 'mv', 'move', 'scp', 'rsync', 'tee', 'dd', 'tar',
   'zip', 'gzip', 'curl', 'wget', 'python', 'python3', 'py', 'node', 'deno', 'bun', 'ruby',
   'perl', 'php', 'uv', 'npx', 'dotenv', 'open', 'code', 'vim', 'vi', 'nano', 'emacs', 'xargs',
-  'sh', 'bash', 'zsh', 'fish', 'pwsh', 'powershell', 'cmd',
+  'find', 'sh', 'bash', 'zsh', 'fish', 'dash', 'ksh', 'pwsh', 'powershell', 'cmd', 'eval',
+  'ssh', 'su', 'watch', 'parallel',
+]);
+
+/** Commands that run their arguments as another command line: judged on the raw text. */
+const WRAPPERS = new Set([
+  'sh', 'bash', 'zsh', 'fish', 'dash', 'ksh', 'pwsh', 'powershell', 'cmd', 'eval', 'xargs',
+  'ssh', 'su', 'watch', 'parallel', 'find',
 ]);
 
 /** Search tools: their first positional argument is a search term, not a file to open. */
@@ -59,91 +68,166 @@ const VALUE_OPTIONS = new Set([
   '--context', '--after-context', '--before-context', '--max-depth', '--threads',
 ]);
 
-const PREFIXES = /^(sudo|command|exec|time|nohup|then|do|else|if|while|until|!)\s+/;
-const ASSIGNMENTS = /^([A-Za-z_]\w*=\S*\s+)+/;
-/** `env NAME=value cmd` or `env -u NAME cmd` runs `cmd`; a bare `env` prints everything. */
-const ENV_RUNNER = /^env\s+((-\w\s+\S+|-\S+|[A-Za-z_]\w*=\S*)\s+)+(?=\S)/;
+/** Interpreters, and the ways their code reads the environment. */
+const INTERPRETERS = new Set(['node', 'python', 'python3', 'py', 'deno', 'bun', 'ruby', 'perl', 'php']);
+const ENV_ACCESS = /process\.env|os\.environ|getenv|\bENV\[|Deno\.env/;
+
+/** Words that run the command after them. */
+const PREFIX_WORDS = new Set([
+  'sudo', 'command', 'exec', 'time', 'nohup', 'then', 'do', 'else', 'if', 'while', 'until', '!',
+]);
+const ENV_VALUE_OPTIONS = new Set(['-u', '--unset', '-C', '--chdir']);
+
+const SECRET_NAMES = ['.env', '.env.local', '.env.production', '.env.development'];
+
+/** Index of the `)` closing a `$(` whose contents start at `from`, or -1. */
+function closingParen(text, from) {
+  let depth = 1;
+  let quote = null;
+  for (let i = from; i < text.length; i += 1) {
+    const ch = text[i];
+    if (quote === "'") {
+      if (ch === "'") quote = null;
+    } else if (ch === '\\') {
+      i += 1;
+    } else if (quote === '"') {
+      if (ch === '"') quote = null;
+    } else if (ch === "'" || ch === '"') {
+      quote = ch;
+    } else if (ch === '(') {
+      depth += 1;
+    } else if (ch === ')') {
+      depth -= 1;
+      if (depth === 0) return i;
+    }
+  }
+  return -1;
+}
+
+/** Index of the backtick closing one whose contents start at `from`, or -1. */
+function closingBacktick(text, from) {
+  for (let i = from; i < text.length; i += 1) {
+    if (text[i] === '\\') i += 1;
+    else if (text[i] === '`') return i;
+  }
+  return -1;
+}
 
 /**
- * Split a command line into the sub-commands the shell would run. Separators inside
- * quotes are text, except that `$(` and backticks run a command even inside double quotes.
+ * Read a command line far enough to find its sub-commands and their words, the way a
+ * POSIX shell does: quotes group words (and are kept in them), a backslash escapes the
+ * next character (inside double quotes only `"`, `\`, `$`, a backtick or a newline), and
+ * `$(…)` or backticks run their contents as a command line of its own, even inside
+ * double quotes, so those contents are parsed separately.
+ * @returns {{ segments: string[][], expandable: string, unbalanced: boolean }}
+ *   `expandable` is the text the shell would expand: everything outside single quotes.
  */
-function segmentsOf(command) {
+function parse(command) {
   const segments = [];
-  let current = '';
+  let words = [];
+  let word = '';
+  let inWord = false;
   let quote = null;
-  const cut = () => {
-    segments.push(current);
-    current = '';
+  let expandable = '';
+  let innerUnbalanced = false;
+  const substitute = (inner, close) => {
+    const sub = parse(inner);
+    segments.push(...sub.segments);
+    expandable += sub.expandable;
+    if (sub.unbalanced || close === -1) innerUnbalanced = true;
+    word += '$()';
+    inWord = true;
+  };
+  const endWord = () => {
+    if (inWord) words.push(word);
+    word = '';
+    inWord = false;
+  };
+  const endSegment = () => {
+    endWord();
+    if (words.length > 0) segments.push(words);
+    words = [];
   };
   for (let i = 0; i < command.length; i += 1) {
     const ch = command[i];
-    const pair = command.slice(i, i + 2);
-    const escaped = command[i - 1] === '\\';
+    const next = command[i + 1];
     if (quote === "'") {
       if (ch === "'") quote = null;
-      current += ch;
-    } else if (pair === '$(' && !escaped) {
-      cut();
+      word += ch;
+      continue;
+    }
+    expandable += ch;
+    if (ch === '\\' && next !== undefined && (quote !== '"' || '"\\$`\n'.includes(next))) {
+      word += ch + next;
+      expandable += next;
+      inWord = true;
       i += 1;
-    } else if (ch === '`' && !escaped) {
-      cut();
+    } else if (ch === '$' && next === '(') {
+      const close = closingParen(command, i + 2);
+      substitute(command.slice(i + 2, close === -1 ? command.length : close), close);
+      i = close === -1 ? command.length : close;
+    } else if (ch === '`') {
+      const close = closingBacktick(command, i + 1);
+      substitute(command.slice(i + 1, close === -1 ? command.length : close), close);
+      i = close === -1 ? command.length : close;
     } else if (quote === '"') {
-      if (ch === '"' && command[i - 1] !== '\\') quote = null;
-      current += ch;
+      if (ch === '"') quote = null;
+      word += ch;
+      inWord = true;
     } else if (ch === "'" || ch === '"') {
       quote = ch;
-      current += ch;
-    } else if (pair === '&&' || pair === '||') {
-      cut();
+      word += ch;
+      inWord = true;
+    } else if ((ch === '&' && next === '&') || (ch === '|' && next === '|')) {
+      endSegment();
       i += 1;
-    } else if (ch === ';' || ch === '|' || ch === '\n' || ch === '\r') {
-      cut();
-    } else {
-      current += ch;
-    }
-  }
-  cut();
-  return segments.map((segment) => segment.replace(/^[\s({]+/, ''));
-}
-
-/** Split on whitespace the way the shell does: a quoted string is one word (quotes kept). */
-function splitWords(text) {
-  const words = [];
-  let current = '';
-  let quote = null;
-  for (const ch of text) {
-    if (quote) {
-      if (ch === quote) quote = null;
-      current += ch;
-    } else if (ch === "'" || ch === '"') {
-      quote = ch;
-      current += ch;
+    } else if (ch === ';' || ch === '|' || ch === '&' || ch === '\n' || ch === '\r') {
+      endSegment();
     } else if (/\s/.test(ch)) {
-      if (current) words.push(current);
-      current = '';
+      endWord();
     } else {
-      current += ch;
+      word += ch;
+      inWord = true;
     }
   }
-  if (current) words.push(current);
-  return words;
+  endSegment();
+  return { segments, expandable, unbalanced: quote !== null || innerUnbalanced };
 }
 
-/** The words of a sub-command, without leading `sudo`, `VAR=value` or `env …` wrappers. */
-function wordsOf(segment) {
-  let rest = segment.trim();
-  for (let previous = ''; previous !== rest; ) {
-    previous = rest;
-    rest = rest.replace(PREFIXES, '').replace(ASSIGNMENTS, '').replace(ENV_RUNNER, '');
+/** `/usr/bin/cat`, `"cat"`, `cat.exe` and `Cat` are all `cat`. */
+const verbOf = (word = '') =>
+  (word.replace(/['"]/g, '').split(/[\\/]/).pop() ?? '').toLowerCase().replace(/\.exe$/, '');
+
+/** A sub-command's words without leading `(`, `sudo`, `VAR=value` or `env …` wrappers. */
+function commandWords(rawWords) {
+  let words = rawWords.slice();
+  while (words.length > 0 && /^[({]/.test(words[0])) {
+    words[0] = words[0].replace(/^[({]+/, '');
+    if (!words[0]) words.shift();
   }
-  return splitWords(rest);
+  for (;;) {
+    const first = words[0];
+    if (first === undefined) return words;
+    if (PREFIX_WORDS.has(first) || /^[A-Za-z_]\w*=/.test(first)) {
+      words = words.slice(1);
+      continue;
+    }
+    if (verbOf(first) !== 'env') return words;
+    // `env [options] [NAME=value…] command…` runs the command; a bare `env` prints everything.
+    let j = 1;
+    while (j < words.length) {
+      const w = words[j];
+      if (w === '-S' || w === '--split-string' || w.startsWith('--split-string=')) {
+        return ['sh', '-c', ...words.slice(j + 1)];
+      }
+      if (ENV_VALUE_OPTIONS.has(w)) j += 2;
+      else if (w.startsWith('-') || /^[A-Za-z_]\w*=/.test(w)) j += 1;
+      else break;
+    }
+    if (j >= words.length) return words;
+    words = words.slice(j);
+  }
 }
-
-/** `/usr/bin/cat`, `cat.exe` and `Cat` are all `cat`. */
-const verbOf = (word = '') => (word.split(/[\\/]/).pop() ?? '').toLowerCase().replace(/\.exe$/, '');
-
-const SECRET_NAMES = ['.env', '.env.local', '.env.production', '.env.development'];
 
 /** True when a wildcard argument such as `.e*` or `[.]env` would expand to a secret file. */
 function globReachesSecret(arg) {
@@ -163,9 +247,13 @@ function globReachesSecret(arg) {
 /** An argument that names a secret file, directly or through a wildcard. */
 const namesSecret = (arg) => SECRET_FILE.test(arg) || globReachesSecret(arg);
 
-/** Interpreters, and the ways their code reads the environment. */
-const INTERPRETERS = new Set(['node', 'python', 'python3', 'py', 'deno', 'bun', 'ruby', 'perl', 'php']);
-const ENV_ACCESS = /process\.env|os\.environ|getenv|\bENV\[|Deno\.env/;
+/** `… < .env`, `0<.env` and the like. */
+const redirectsFromSecret = (words) =>
+  words.some((word, i) =>
+    /^\d*<$/.test(word)
+      ? namesSecret(words[i + 1] ?? '')
+      : /^\d*<[^<&]/.test(word) && namesSecret(word.replace(/^\d*</, '')),
+  );
 
 /** A search tool's file arguments: everything except options and the search term. */
 function searchPaths(args) {
@@ -180,7 +268,7 @@ function searchPaths(args) {
       if (arg === '-e' || arg === '--regexp' || arg === '-f' || arg === '--file') termSeen = true;
       i += 1;
     } else if (!afterDashes && arg.startsWith('-')) {
-      // A flag, or `--regexp=…`-style option carrying its own value.
+      // A flag, or a `--regexp=…`-style option carrying its own value.
     } else if (!termSeen) {
       termSeen = true;
     } else {
@@ -200,9 +288,7 @@ function searchReason(verb, args) {
       arg === '--directories=recurse' ||
       (arg === '-d' && args[i + 1] === 'recurse'),
   );
-  if ((verb === 'grep' || verb === 'egrep' || verb === 'fgrep') && recursive) {
-    return SEARCH_REASON;
-  }
+  if ((verb === 'grep' || verb === 'egrep' || verb === 'fgrep') && recursive) return SEARCH_REASON;
   if (verb === 'rg' && args.some((arg) => /^-u{2,}$/.test(arg) || arg === '--no-ignore')) {
     return SEARCH_REASON;
   }
@@ -210,16 +296,15 @@ function searchReason(verb, args) {
 }
 
 /** Why this one sub-command must not run, or null. */
-function segmentReason(segment) {
-  const words = wordsOf(segment);
+function segmentReason(rawWords) {
+  if (redirectsFromSecret(rawWords)) return FILE_REASON;
+  const words = commandWords(rawWords);
   const verb = verbOf(words[0]);
   const args = words.slice(1);
   if (SEARCHERS.has(verb)) return searchReason(verb, args);
   if (READERS.has(verb) && args.some(namesSecret)) return FILE_REASON;
   if (INTERPRETERS.has(verb) && args.some((arg) => ENV_ACCESS.test(arg))) return ENV_REASON;
-  if (verb === 'npm' && /^run(-script)?$/.test(args[0] ?? '') && args[1] === 'env') {
-    return ENV_REASON;
-  }
+  if (verb === 'npm' && /^run(-script)?$/.test(args[0] ?? '') && args[1] === 'env') return ENV_REASON;
   if (verb === 'env' && args.every((arg) => arg.startsWith('-') || /^[A-Za-z_]\w*=/.test(arg))) {
     return ENV_REASON;
   }
@@ -243,15 +328,16 @@ function segmentReason(segment) {
  * @returns {string | null}
  */
 export function blockReason(command) {
-  // The shell never expands `$NAME` inside single quotes, so only the rest can leak.
-  if (SECRET_VARIABLE.test(command.replace(/'[^']*'/g, "''"))) return ENV_REASON;
   const rest = HARMLESS.reduce((text, pattern) => text.replace(pattern, ' '), command);
-  // Quoted text with spaces is prose (a commit message, a note), not a redirect; a quoted
-  // file name such as ".env" has no spaces, so `cat < ".env"` is still caught.
-  const unquotedProse = rest.replace(/'[^']*\s[^']*'/g, "''").replace(/"(?:[^"\\]|\\.)*\s(?:[^"\\]|\\.)*"/g, '""');
-  if (SECRET_REDIRECT.test(unquotedProse)) return FILE_REASON;
-  for (const segment of segmentsOf(rest)) {
-    const reason = segmentReason(segment);
+  const { segments, expandable, unbalanced } = parse(rest);
+  const verbs = segments.map((words) => verbOf(commandWords(words)[0]));
+  // Quotes that don't balance or a wrapper that re-reads its arguments: judge the raw line.
+  const strict = unbalanced || verbs.some((verb) => WRAPPERS.has(verb));
+  if (strict && SECRET_FILE.test(rest)) return FILE_REASON;
+  if (SECRET_VARIABLE.test(strict ? command : expandable)) return ENV_REASON;
+  if (unbalanced && /\bprintenv\b/.test(command)) return ENV_REASON;
+  for (const words of segments) {
+    const reason = segmentReason(words);
     if (reason) return reason;
   }
   return null;

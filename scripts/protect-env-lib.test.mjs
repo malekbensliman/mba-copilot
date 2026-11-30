@@ -146,6 +146,22 @@ test('redirects and substitutions written as prose inside quotes are text', () =
   blocked('cat < ".env"');
 });
 
+test('security review: escapes and wrappers cannot hide a read', () => {
+  for (const command of [
+    'echo "foo\\\\"; cat .env',
+    "echo \\'; cat .env; echo \\'",
+    'echo \\\\$(cat .env)',
+    "bash -c 'echo $OPENAI_API_KEY'",
+    "sh -c 'cat .env'",
+    "eval 'cat .env'",
+  ]) {
+    blocked(command);
+  }
+  // An apostrophe in a heredoc leaves the quotes unbalanced; with nothing secret in it,
+  // it still runs.
+  allowed("git commit -F - <<'EOF'\nDon't read secrets.\nEOF");
+});
+
 test('a substitution inside double quotes still runs, so it is still checked', () => {
   blocked('echo "$(cat .env)"');
   blocked('echo "`cat .env`"');
