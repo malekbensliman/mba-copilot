@@ -162,6 +162,30 @@ test('security review: escapes and wrappers cannot hide a read', () => {
   allowed("git commit -F - <<'EOF'\nDon't read secrets.\nEOF");
 });
 
+test('security review round 3: redirects, heredocs, find, wrapper bodies and runners', () => {
+  for (const command of [
+    'cat<.env',
+    "cat <<EOF\nIt's $OPENAI_API_KEY and that's it\nEOF",
+    "find . -name '*env' -exec cat {} \\;",
+    'find . -type f -exec cat {} +',
+    "bash -c 'cat .e*'",
+    'eval "cat .e*"',
+    'c\\at .env',
+    'sudo -u root cat .env',
+    'timeout 5 cat .env',
+  ]) {
+    blocked(command);
+  }
+  for (const command of [
+    "find . -name '*.md' -exec grep -l TODO {} +",
+    "find . -name '*.ts'",
+    "cat <<'EOF'\nIt's fine and that's it\nEOF",
+    'npm run lint 2>&1 | tail -5',
+  ]) {
+    allowed(command);
+  }
+});
+
 test('a substitution inside double quotes still runs, so it is still checked', () => {
   blocked('echo "$(cat .env)"');
   blocked('echo "`cat .env`"');

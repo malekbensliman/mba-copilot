@@ -12,7 +12,8 @@
  *
  * It is a seatbelt for a cooperative agent, not a sandbox: an agent set on reading the
  * file could write a script that does it. The real protections are that keys never
- * enter the chat (the key page), the permission rules, and AGENTS.md.
+ * enter the chat (the key page), the permission rules, and AGENTS.md. Stopping a hostile
+ * agent needs OS-level enforcement (Claude Code's sandbox), not a longer pattern list.
  */
 
 const HINT =
@@ -178,6 +179,15 @@ function parse(command) {
       quote = ch;
       word += ch;
       inWord = true;
+    } else if (ch === '<' || ch === '>') {
+      // A redirect is its own word even without spaces (`cat<.env`); `2>&1`, `<<-` stay whole.
+      endWord();
+      let op = ch;
+      while (i + 1 < command.length && '<>&|-'.includes(command[i + 1])) {
+        op += command[i + 1];
+        i += 1;
+      }
+      words.push(op);
     } else if ((ch === '&' && next === '&') || (ch === '|' && next === '|')) {
       endSegment();
       i += 1;
@@ -229,12 +239,15 @@ function commandWords(rawWords) {
   }
 }
 
-/** True when a wildcard argument such as `.e*` or `[.]env` would expand to a secret file. */
-function globReachesSecret(arg) {
+/**
+ * True when a wildcard argument such as `.e*` or `[.]env` would expand to a secret file.
+ * In the shell `*` and `?` never match a leading dot; `find -name` patterns can
+ * (`dotMatches`).
+ */
+function globReachesSecret(arg, dotMatches = false) {
   const word = arg.replace(/^['"]|['"]$/g, '');
   const base = word.split(/[\\/]/).pop() ?? '';
-  // `*` and `?` never match a leading dot, so only `.…` and `[…]…` patterns can reach `.env`.
-  if (!/[*?[]/.test(base) || !/^[.[]/.test(base)) return false;
+  if (!/[*?[]/.test(base) || (!dotMatches && !/^[.[]/.test(base))) return false;
   try {
     const source = base.replace(/[.+^${}()|\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.');
     const pattern = new RegExp(`^${source}$`);
@@ -295,12 +308,89 @@ function searchReason(verb, args) {
   return null;
 }
 
+/** Strip one level of matching quotes from a word. */
+const unquote = (word) =>
+  word.length >= 2 && (word[0] === "'" || word[0] === '"') && word.endsWith(word[0])
+    ? word.slice(1, -1)
+    : word;
+
+const FIND_NAME_TESTS = new Set(['-name', '-iname', '-path', '-ipath', '-wholename', '-iwholename']);
+const FIND_REGEX_TESTS = new Set(['-regex', '-iregex']);
+
+/** `find` reads what it matches: block patterns that reach `.env`, and unfiltered -exec. */
+function findReason(args) {
+  let filtered = false;
+  for (let i = 0; i < args.length - 1; i += 1) {
+    const value = unquote(args[i + 1]);
+    if (FIND_NAME_TESTS.has(args[i])) {
+      if (SECRET_FILE.test(value) || globReachesSecret(value, true)) return FILE_REASON;
+      filtered = true;
+    } else if (FIND_REGEX_TESTS.has(args[i])) {
+      try {
+        const pattern = new RegExp(`^(?:${value})$`, args[i] === '-iregex' ? 'i' : '');
+        if (pattern.test('./.env') || pattern.test('./.env.local')) return FILE_REASON;
+      } catch {
+        return FILE_REASON;
+      }
+      filtered = true;
+    }
+  }
+  if (args.some(namesSecret)) return FILE_REASON;
+  const runs = args.some((arg) => /^-(exec|execdir|ok|okdir)$/.test(arg));
+  return runs && !filtered ? FILE_REASON : null;
+}
+
+/** Shells whose `-c` argument is a command line of its own. */
+const SHELLS = new Set(['sh', 'bash', 'zsh', 'fish', 'dash', 'ksh', 'pwsh', 'powershell']);
+
+/** Commands that run the command written after their own options (`sudo -u x cat …`). */
+const RUNNERS = new Set([
+  'sudo', 'doas', 'timeout', 'nice', 'ionice', 'stdbuf', 'setsid', 'busybox', 'chroot', 'flock',
+  'script', 'nohup', 'time', 'command', 'exec', 'caffeinate', 'unbuffer', 'chrt', 'taskset',
+]);
+
+/** The command line a wrapper runs (`bash -c '…'`, `eval …`, `sudo -u x cat …`), or null. */
+function innerCommand(rawWords) {
+  const words = commandWords(rawWords);
+  const verb = verbOf(words[0]);
+  const args = words.slice(1);
+  if (SHELLS.has(verb)) {
+    const at = args.findIndex((arg) => /^-\w*c$/.test(arg) || /^-command$/i.test(arg));
+    return at !== -1 && args[at + 1] !== undefined ? unquote(args[at + 1]) : null;
+  }
+  if (verb === 'cmd') {
+    const at = args.findIndex((arg) => /^\/[ck]$/i.test(arg));
+    return at !== -1 ? args.slice(at + 1).map(unquote).join(' ') : null;
+  }
+  if (verb === 'eval') return args.map(unquote).join(' ');
+  const runner = RUNNERS.has(verbOf(rawWords[0])) ? rawWords : RUNNERS.has(verb) ? words : null;
+  if (!runner) return null;
+  const at = runner.findIndex(
+    (word, i) => i > 0 && (READERS.has(verbOf(word)) || SEARCHERS.has(verbOf(word))),
+  );
+  return at !== -1 ? runner.slice(at).map(unquote).join(' ') : null;
+}
+
+/**
+ * A sub-command this guard can't read reliably: a wrapper, a runner, or a command name
+ * written with quotes, escapes or a variable (`"cat"`, `c\at`, `$X`).
+ */
+function isSuspicious(rawWords) {
+  const words = commandWords(rawWords);
+  return (
+    WRAPPERS.has(verbOf(words[0])) ||
+    RUNNERS.has(verbOf(rawWords[0])) ||
+    /['"$\\`]/.test(words[0] ?? '')
+  );
+}
+
 /** Why this one sub-command must not run, or null. */
 function segmentReason(rawWords) {
   if (redirectsFromSecret(rawWords)) return FILE_REASON;
   const words = commandWords(rawWords);
   const verb = verbOf(words[0]);
   const args = words.slice(1);
+  if (verb === 'find') return findReason(args);
   if (SEARCHERS.has(verb)) return searchReason(verb, args);
   if (READERS.has(verb) && args.some(namesSecret)) return FILE_REASON;
   if (INTERPRETERS.has(verb) && args.some((arg) => ENV_ACCESS.test(arg))) return ENV_REASON;
@@ -327,18 +417,25 @@ function segmentReason(rawWords) {
  * @param {string} command A shell command line, as the agent's Bash tool would run it.
  * @returns {string | null}
  */
-export function blockReason(command) {
+export function blockReason(command, depth = 0) {
   const rest = HARMLESS.reduce((text, pattern) => text.replace(pattern, ' '), command);
   const { segments, expandable, unbalanced } = parse(rest);
-  const verbs = segments.map((words) => verbOf(commandWords(words)[0]));
-  // Quotes that don't balance or a wrapper that re-reads its arguments: judge the raw line.
-  const strict = unbalanced || verbs.some((verb) => WRAPPERS.has(verb));
-  if (strict && SECRET_FILE.test(rest)) return FILE_REASON;
-  if (SECRET_VARIABLE.test(strict ? command : expandable)) return ENV_REASON;
+  // Quotes that don't balance, a wrapper or runner, or a disguised command name: anything
+  // in the line that names a secret file blocks it.
+  const strict = unbalanced || segments.some(isSuspicious);
+  if (strict && (SECRET_FILE.test(rest) || segments.some((words) => words.some(namesSecret)))) {
+    return FILE_REASON;
+  }
+  // An unquoted heredoc delimiter (`<<EOF`) means its body expands `$VAR`, apostrophes or not.
+  const heredoc = /<<-?\s*[\w.-]/.test(rest);
+  if (SECRET_VARIABLE.test(strict || heredoc ? command : expandable)) return ENV_REASON;
   if (unbalanced && /\bprintenv\b/.test(command)) return ENV_REASON;
   for (const words of segments) {
     const reason = segmentReason(words);
     if (reason) return reason;
+    const inner = depth < 3 ? innerCommand(words) : null;
+    const innerReason = inner ? blockReason(inner, depth + 1) : null;
+    if (innerReason) return innerReason;
   }
   return null;
 }
