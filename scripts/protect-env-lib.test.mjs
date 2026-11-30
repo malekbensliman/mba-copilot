@@ -112,9 +112,44 @@ test('mentioning .env in text is not reading it', () => {
     'rg -n "\\.env" docs README.md',
     "grep -n '.env' README.md",
     'rg -g "*.md" ".env" .',
+    "rg -n 'npx vercel env pull|cat .env' AGENTS.md",
+    "rg -n '\\$OPENAI_API_KEY' docs",
   ]) {
     allowed(command);
   }
+});
+
+test('security review: wildcards, npx options and interpreter env access are blocked', () => {
+  for (const command of [
+    'cat .e*',
+    'cat [.]env',
+    'head .env*',
+    'cat ./.en?',
+    'grep -d recurse KEY .',
+    'grep --directories=recurse KEY .',
+    'npx -y vercel env pull',
+    'npx --yes vercel@latest pull',
+    'node -e "console.log(process.env.OPENAI_API_KEY)"',
+    'python3 -c "import os; print(os.environ)"',
+    'npm run env',
+  ]) {
+    blocked(command);
+  }
+  for (const command of ['cat *.md', 'cat src/*.ts', 'npx vercel env ls', 'node scripts/doctor.mjs']) {
+    allowed(command);
+  }
+});
+
+test('redirects and substitutions written as prose inside quotes are text', () => {
+  allowed('git commit -m "still blocks rg -uu, < .env, and wildcards like .e*"');
+  allowed('git commit -m "documents \\$(cat .env) as a bad example"');
+  blocked('cat < ".env"');
+});
+
+test('a substitution inside double quotes still runs, so it is still checked', () => {
+  blocked('echo "$(cat .env)"');
+  blocked('echo "`cat .env`"');
+  blocked('echo "$OPENAI_API_KEY"');
 });
 
 test('a search that would open .env itself is blocked', () => {

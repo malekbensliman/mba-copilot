@@ -64,9 +64,70 @@ const ASSIGNMENTS = /^([A-Za-z_]\w*=\S*\s+)+/;
 /** `env NAME=value cmd` or `env -u NAME cmd` runs `cmd`; a bare `env` prints everything. */
 const ENV_RUNNER = /^env\s+((-\w\s+\S+|-\S+|[A-Za-z_]\w*=\S*)\s+)+(?=\S)/;
 
-/** Split a command line into the sub-commands the shell would run. */
+/**
+ * Split a command line into the sub-commands the shell would run. Separators inside
+ * quotes are text, except that `$(` and backticks run a command even inside double quotes.
+ */
 function segmentsOf(command) {
-  return command.split(/\r?\n|;|&&|\|\||\||\$\(|`/).map((segment) => segment.replace(/^[\s({]+/, ''));
+  const segments = [];
+  let current = '';
+  let quote = null;
+  const cut = () => {
+    segments.push(current);
+    current = '';
+  };
+  for (let i = 0; i < command.length; i += 1) {
+    const ch = command[i];
+    const pair = command.slice(i, i + 2);
+    const escaped = command[i - 1] === '\\';
+    if (quote === "'") {
+      if (ch === "'") quote = null;
+      current += ch;
+    } else if (pair === '$(' && !escaped) {
+      cut();
+      i += 1;
+    } else if (ch === '`' && !escaped) {
+      cut();
+    } else if (quote === '"') {
+      if (ch === '"' && command[i - 1] !== '\\') quote = null;
+      current += ch;
+    } else if (ch === "'" || ch === '"') {
+      quote = ch;
+      current += ch;
+    } else if (pair === '&&' || pair === '||') {
+      cut();
+      i += 1;
+    } else if (ch === ';' || ch === '|' || ch === '\n' || ch === '\r') {
+      cut();
+    } else {
+      current += ch;
+    }
+  }
+  cut();
+  return segments.map((segment) => segment.replace(/^[\s({]+/, ''));
+}
+
+/** Split on whitespace the way the shell does: a quoted string is one word (quotes kept). */
+function splitWords(text) {
+  const words = [];
+  let current = '';
+  let quote = null;
+  for (const ch of text) {
+    if (quote) {
+      if (ch === quote) quote = null;
+      current += ch;
+    } else if (ch === "'" || ch === '"') {
+      quote = ch;
+      current += ch;
+    } else if (/\s/.test(ch)) {
+      if (current) words.push(current);
+      current = '';
+    } else {
+      current += ch;
+    }
+  }
+  if (current) words.push(current);
+  return words;
 }
 
 /** The words of a sub-command, without leading `sudo`, `VAR=value` or `env …` wrappers. */
@@ -76,11 +137,35 @@ function wordsOf(segment) {
     previous = rest;
     rest = rest.replace(PREFIXES, '').replace(ASSIGNMENTS, '').replace(ENV_RUNNER, '');
   }
-  return rest.split(/\s+/).filter(Boolean);
+  return splitWords(rest);
 }
 
 /** `/usr/bin/cat`, `cat.exe` and `Cat` are all `cat`. */
 const verbOf = (word = '') => (word.split(/[\\/]/).pop() ?? '').toLowerCase().replace(/\.exe$/, '');
+
+const SECRET_NAMES = ['.env', '.env.local', '.env.production', '.env.development'];
+
+/** True when a wildcard argument such as `.e*` or `[.]env` would expand to a secret file. */
+function globReachesSecret(arg) {
+  const word = arg.replace(/^['"]|['"]$/g, '');
+  const base = word.split(/[\\/]/).pop() ?? '';
+  // `*` and `?` never match a leading dot, so only `.…` and `[…]…` patterns can reach `.env`.
+  if (!/[*?[]/.test(base) || !/^[.[]/.test(base)) return false;
+  try {
+    const source = base.replace(/[.+^${}()|\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.');
+    const pattern = new RegExp(`^${source}$`);
+    return SECRET_NAMES.some((name) => pattern.test(name));
+  } catch {
+    return false;
+  }
+}
+
+/** An argument that names a secret file, directly or through a wildcard. */
+const namesSecret = (arg) => SECRET_FILE.test(arg) || globReachesSecret(arg);
+
+/** Interpreters, and the ways their code reads the environment. */
+const INTERPRETERS = new Set(['node', 'python', 'python3', 'py', 'deno', 'bun', 'ruby', 'perl', 'php']);
+const ENV_ACCESS = /process\.env|os\.environ|getenv|\bENV\[|Deno\.env/;
 
 /** A search tool's file arguments: everything except options and the search term. */
 function searchPaths(args) {
@@ -107,9 +192,15 @@ function searchPaths(args) {
 
 /** Why this search could print lines of `.env`, or null. */
 function searchReason(verb, args) {
-  if (searchPaths(args).some((arg) => SECRET_FILE.test(arg))) return SEARCH_REASON;
-  if ((verb === 'grep' || verb === 'egrep' || verb === 'fgrep') &&
-      args.some((arg) => /^-\w*[rR]\w*$/.test(arg) || arg === '--recursive')) {
+  if (searchPaths(args).some(namesSecret)) return SEARCH_REASON;
+  const recursive = args.some(
+    (arg, i) =>
+      /^-\w*[rR]\w*$/.test(arg) ||
+      arg === '--recursive' ||
+      arg === '--directories=recurse' ||
+      (arg === '-d' && args[i + 1] === 'recurse'),
+  );
+  if ((verb === 'grep' || verb === 'egrep' || verb === 'fgrep') && recursive) {
     return SEARCH_REASON;
   }
   if (verb === 'rg' && args.some((arg) => /^-u{2,}$/.test(arg) || arg === '--no-ignore')) {
@@ -124,7 +215,11 @@ function segmentReason(segment) {
   const verb = verbOf(words[0]);
   const args = words.slice(1);
   if (SEARCHERS.has(verb)) return searchReason(verb, args);
-  if (READERS.has(verb) && args.some((arg) => SECRET_FILE.test(arg))) return FILE_REASON;
+  if (READERS.has(verb) && args.some(namesSecret)) return FILE_REASON;
+  if (INTERPRETERS.has(verb) && args.some((arg) => ENV_ACCESS.test(arg))) return ENV_REASON;
+  if (verb === 'npm' && /^run(-script)?$/.test(args[0] ?? '') && args[1] === 'env') {
+    return ENV_REASON;
+  }
   if (verb === 'env' && args.every((arg) => arg.startsWith('-') || /^[A-Za-z_]\w*=/.test(arg))) {
     return ENV_REASON;
   }
@@ -134,9 +229,9 @@ function segmentReason(segment) {
   if (['get-childitem', 'gci', 'dir', 'ls'].includes(verb) && /^env:/i.test(args[0] ?? '')) {
     return ENV_REASON;
   }
-  const vercelArgs = verb === 'npx' || verb === 'bunx' ? args.slice(1) : args;
-  const vercelVerb = verb === 'npx' || verb === 'bunx' ? verbOf(args[0]) : verb;
-  if (/^vercel(@\S+)?$/.test(vercelVerb) && /^(env\s+(pull|add)|pull)\b/.test(vercelArgs.join(' '))) {
+  // Wherever the Vercel CLI appears (`vercel`, `npx -y vercel@latest`, …), check what it is told to do.
+  const at = words.findIndex((word) => /^vercel(@[\w.^~-]+)?$/.test(verbOf(word)));
+  if (at !== -1 && /^(env\s+(pull|add)|pull)\b/.test(words.slice(at + 1).join(' '))) {
     return VERCEL_REASON;
   }
   return null;
@@ -148,9 +243,13 @@ function segmentReason(segment) {
  * @returns {string | null}
  */
 export function blockReason(command) {
-  if (SECRET_VARIABLE.test(command)) return ENV_REASON;
+  // The shell never expands `$NAME` inside single quotes, so only the rest can leak.
+  if (SECRET_VARIABLE.test(command.replace(/'[^']*'/g, "''"))) return ENV_REASON;
   const rest = HARMLESS.reduce((text, pattern) => text.replace(pattern, ' '), command);
-  if (SECRET_REDIRECT.test(rest)) return FILE_REASON;
+  // Quoted text with spaces is prose (a commit message, a note), not a redirect; a quoted
+  // file name such as ".env" has no spaces, so `cat < ".env"` is still caught.
+  const unquotedProse = rest.replace(/'[^']*\s[^']*'/g, "''").replace(/"(?:[^"\\]|\\.)*\s(?:[^"\\]|\\.)*"/g, '""');
+  if (SECRET_REDIRECT.test(unquotedProse)) return FILE_REASON;
   for (const segment of segmentsOf(rest)) {
     const reason = segmentReason(segment);
     if (reason) return reason;

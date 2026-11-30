@@ -25,6 +25,7 @@
       "Bash(npx vercel login)",
       "Bash(npx vercel link --yes --project:*)",
       "Bash(npx vercel project ls)",
+      "Bash(npx vercel project list)",
       "Bash(npx vercel ls)",
       "Bash(npx vercel deploy --prod --yes)"
     ],

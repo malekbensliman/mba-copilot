@@ -2,6 +2,11 @@
 // Claude Code PreToolUse hook for Bash (wired in .claude/settings.json). It stops commands
 // that would read or reveal the student's secret keys. Exit code 2 blocks the command and
 // shows the reason to the agent; exit code 0 lets it run.
+//
+// It fails open on purpose (settings.json: "onFailure": "continue"). Node is the first
+// thing setup installs; a hook that blocked whenever it couldn't run would block the very
+// commands that install Node, and the student could never start. The permission rules in
+// settings.json and the rules in AGENTS.md still apply while it can't run.
 import { blockReason } from '../../scripts/protect-env-lib.mjs';
 
 let input = '';
