@@ -193,6 +193,9 @@ test('security review round 4: negated find filters, -c --, deep nesting, <> red
     "bash -c -- 'cat .e*'",
     'bash -c "cat \\".env\\""',
     'cat <>.env',
+    "find . \\! -name '*.md' -exec cat {} +",
+    "find . '!' -name '*.md' -exec cat {} +",
+    "find . -name '*.md' , -exec cat {} +",
   ]) {
     blocked(command);
   }

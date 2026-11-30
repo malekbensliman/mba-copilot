@@ -321,10 +321,12 @@ const FIND_NAME_TESTS = new Set(['-name', '-iname', '-path', '-ipath', '-wholena
 const FIND_REGEX_TESTS = new Set(['-regex', '-iregex']);
 
 /** `find` reads what it matches: block patterns that reach `.env`, and unfiltered -exec. */
-function findReason(args) {
+function findReason(rawArgs) {
+  // Compare arguments as find receives them: `'!'` and `\!` are both `!`.
+  const args = rawArgs.map((arg) => unquote(arg).replace(/\\(.)/g, '$1'));
   let filtered = false;
   for (let i = 0; i < args.length - 1; i += 1) {
-    const value = unquote(args[i + 1]);
+    const value = args[i + 1];
     if (FIND_NAME_TESTS.has(args[i])) {
       if (SECRET_FILE.test(value) || globReachesSecret(value, true)) return FILE_REASON;
       filtered = true;
@@ -338,10 +340,10 @@ function findReason(args) {
       filtered = true;
     }
   }
-  if (args.some(namesSecret)) return FILE_REASON;
+  if (rawArgs.some(namesSecret) || args.some(namesSecret)) return FILE_REASON;
   const runs = args.some((arg) => /^-(exec|execdir|ok|okdir)$/.test(arg));
-  // `!`, -not, -o and -or can turn a name filter into "everything else", .env included.
-  const loosened = args.some((arg) => ['!', '-not', '-o', '-or'].includes(arg));
+  // `!`, -not, -o, -or and `,` can turn a name filter into "everything else", .env included.
+  const loosened = args.some((arg) => ['!', '-not', '-o', '-or', ','].includes(arg));
   return runs && (!filtered || loosened) ? FILE_REASON : null;
 }
 
