@@ -196,6 +196,8 @@ test('security review round 4: negated find filters, -c --, deep nesting, <> red
     "find . \\! -name '*.md' -exec cat {} +",
     "find . '!' -name '*.md' -exec cat {} +",
     "find . -name '*.md' , -exec cat {} +",
+    "find . -ex'ec' cat {} +",
+    "find . -name '*.md' \"-\"o -exec cat {} +",
   ]) {
     blocked(command);
   }

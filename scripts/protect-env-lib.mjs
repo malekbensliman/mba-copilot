@@ -322,20 +322,26 @@ const FIND_REGEX_TESTS = new Set(['-regex', '-iregex']);
 
 /** `find` reads what it matches: block patterns that reach `.env`, and unfiltered -exec. */
 function findReason(rawArgs) {
-  // Compare arguments as find receives them: `'!'` and `\!` are both `!`.
-  const args = rawArgs.map((arg) => unquote(arg).replace(/\\(.)/g, '$1'));
+  // Compare words as find receives them, with every quote and escape gone: `'!'`, `\!`
+  // and `-ex'ec'` are `!` and `-exec`.
+  const args = rawArgs.map((arg) => arg.replace(/\\(.)/g, '$1').replace(/['"]/g, ''));
   let filtered = false;
   for (let i = 0; i < args.length - 1; i += 1) {
-    const value = args[i + 1];
+    // Test a pattern both as written and with escapes resolved; either reaching .env blocks.
+    const forms = [unquote(rawArgs[i + 1]), args[i + 1]];
     if (FIND_NAME_TESTS.has(args[i])) {
-      if (SECRET_FILE.test(value) || globReachesSecret(value, true)) return FILE_REASON;
+      if (forms.some((value) => SECRET_FILE.test(value) || globReachesSecret(value, true))) {
+        return FILE_REASON;
+      }
       filtered = true;
     } else if (FIND_REGEX_TESTS.has(args[i])) {
-      try {
-        const pattern = new RegExp(`^(?:${value})$`, args[i] === '-iregex' ? 'i' : '');
-        if (pattern.test('./.env') || pattern.test('./.env.local')) return FILE_REASON;
-      } catch {
-        return FILE_REASON;
+      for (const value of forms) {
+        try {
+          const pattern = new RegExp(`^(?:${value})$`, args[i] === '-iregex' ? 'i' : '');
+          if (pattern.test('./.env') || pattern.test('./.env.local')) return FILE_REASON;
+        } catch {
+          return FILE_REASON;
+        }
       }
       filtered = true;
     }
