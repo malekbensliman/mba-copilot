@@ -1,4 +1,5 @@
 import type { NextAuthConfig } from 'next-auth';
+import { sessionToken } from '@/lib/session-password';
 
 export const authConfig = {
   pages: {
@@ -15,6 +16,11 @@ export const authConfig = {
       }
 
       return isLoggedIn;
+    },
+    // Each session remembers which password it signed in with, so changing
+    // AUTH_PASSWORD signs everyone out (see lib/session-password.ts).
+    jwt({ token, user }) {
+      return sessionToken(token, { signingIn: Boolean(user) });
     },
   },
   providers: [], // Will be added in auth.ts
