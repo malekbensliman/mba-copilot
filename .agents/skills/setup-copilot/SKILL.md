@@ -12,11 +12,22 @@ own web address, with their own keys.
 
 ## How to run this
 
-- Work through the stages in order. **After each stage, stop.** Tell the student the one thing
-  to look at (each stage's **Pause** says what), then wait until they say "continue". Don't
-  start the next stage before that.
+- **On a fresh start** (no stage done yet), first tell the student what they need: their GitHub,
+  Vercel and Pinecone accounts and their two keys (README Steps 1–3), and a computer where they
+  can install software (a locked-down work laptop may block it). Setup takes about an hour, and
+  they can stop after any stage and say "continue setup" later.
+- Work through the stages in order, and start each one with its number and name, as the README
+  shows them ("Stage 3 of 5: your keys"), so the student can find their place there. **After
+  each stage, stop.** Tell the student the one thing to look at (each stage's **Pause** says
+  what) and end with: "When that looks right, type **continue**." Don't start the next stage
+  before they do.
 - Before each step, say in one sentence what you're doing and why. Report results in plain
-  words; don't show commands or code unless they ask.
+  words; don't show commands or code unless they ask. If they ask what you ran or why, show the
+  exact command and explain it: checking your work is part of the course.
+- Before your first command, tell the student that your panel will ask their permission before
+  each command, and give them the rule: during setup that's normal, so allow it when it matches
+  what you just said you'd do; say no and ask you to explain if a request mentions deleting
+  something or doesn't match.
 - When they need to click something in a browser, say exactly where, using the words on screen.
 - Ask before installing anything. If their computer asks for their computer password (for
   example the Node installer on a Mac), they type it into the computer's own window — never into
@@ -41,7 +52,10 @@ stage 3: your keys.").
 1. **Stage 1 is done** when `node --version` shows v26 or newer, `git --version` works, a
    `node_modules` folder exists here, and `npx vercel whoami` prints a username.
 2. **Stage 2 is done** when the file `.vercel/project.json` exists. Check that it exists; don't
-   open it.
+   open it. A folder left from an earlier attempt can point at the wrong project, and stage 3
+   would send the keys there: the "Linked to your Vercel project" line of `npm run doctor` names
+   the project, so ask the student whether that's the one they imported. If not, relink with
+   `npx vercel link --yes --project <the right name>`.
 3. **Stages 3–5:** run `npm run doctor`. It checks the keys, the Pinecone index, the values on
    Vercel, the file store and the site, and prints ✓ or ✗ for each with a fix. Stage 3 is done
    when the key, index and Vercel lines pass; stage 4 when the file store and site lines pass;
@@ -53,7 +67,8 @@ Goal: Node, Git, this project's packages, and a Vercel sign-in.
 
 1. **Node comes first, before anything else.** This folder's safety check (it stops agents from
    reading the key file) runs on Node. Until Node is installed, a notice about a skipped "hook"
-   may appear; tell the student that's expected and harmless. Check `node --version`. If Node
+   may appear. Tell the student: "You may see a warning that a safety check was skipped. That's
+   expected until Node is installed." Check `node --version`. If Node
    is missing or older than v26, ask, then:
    - Mac: if Homebrew is installed (`brew --version` works), `brew install node`. Otherwise ask
      the student to download the **LTS** installer from https://nodejs.org, open it and click
@@ -110,23 +125,24 @@ Goal: the student's keys saved on their computer and on Vercel, and their Pineco
      (pay-as-you-go, about $1–5 a semester).
    - **Pinecone key.** https://app.pinecone.io → sign up (free; they can skip the optional
      questions) → **API Keys** → copy the default key, or click **+ API Key**.
-   - **A password for their site.** They'll share it with classmates, so not one they use
-     anywhere else.
+   - **A password for their site**, at least 8 characters. They'll share it with classmates, so
+     not one they use anywhere else. Anyone with it can use their AI key's allowance and see and
+     delete their documents, so they should share it only with people they'd trust with those.
 2. When they're ready, tell them a new tab titled **Your MBA Copilot keys** is about to open in
    their browser: a page from their own computer, not a website, and the only place they ever
    type their keys. Then run `npm run keys`. If no page opens, give them the link it prints (a
    local address, not a secret).
-3. The student pastes their keys into the page, chooses the password and clicks **Save**. The
+3. The student pastes their keys into the page, chooses the password and clicks **Save and test
+   my keys**. The
    page tests both keys, creates the Pinecone index `mba-copilot` (1024 dimensions) and sends
    the values to Vercel. Meanwhile the command waits; if it stops before they save, run it
    again. Anything already saved is kept.
 4. Read the script's result lines (names and ✓/✗ only). If a line failed, tell the student
    what it says in plain words, and run `npm run keys` again after they fix it.
 
-**Pause.** Ask the student to open https://app.pinecone.io, go to **Database → Indexes**, and
-check that **mba-copilot** is there with **1024** dimensions. (They can also see the value
-names, not the values, in Vercel → their project → **Settings → Environment Variables**.) Wait
-for "continue".
+**Pause.** Ask the student whether the key page said **All set**. If they're curious, they can
+also open https://app.pinecone.io, go to **Database → Indexes**, and see **mba-copilot**: that's
+where their documents' text will be stored. Wait for "continue".
 
 ## Stage 4 — File storage and access
 
@@ -158,12 +174,17 @@ for "continue".
 1. Run `npm run doctor`. Everything should pass. If not, follow its fix lines, then run it
    again.
 2. Give the student their site's address (from the deploy, or the doctor). Ask them to open it,
-   sign in with their password, upload a small PDF from a course, and ask a question about it.
+   sign in with their password, upload a short course PDF whose text they can select, and ask a
+   question about it. The copilot reads text only, with no OCR: scanned pages, and charts or
+   tables saved as pictures, give it nothing to work from.
 
-**Pause.** Ask: did your copilot answer from your document? If yes, congratulate them, then tell
-them:
+**Pause.** Ask: did your copilot answer from your document, and list it under **Sources Used**?
+If yes, congratulate them, then tell them:
 
-- To share it, give someone the address and the password.
+- To share it, they give someone the address and the password. Before they do, go through
+  "Sharing their copilot" in AGENTS.md with them.
+- To change how it answers, they use the **Settings** button (the gear icon at the top of the
+  chat). Settings stay in that browser.
 - Course updates: on GitHub, open their fork, click **Sync fork**, then **Update branch**;
   Vercel rebuilds the site by itself.
 - To change a key or the password later, ask you (see below).
@@ -177,8 +198,10 @@ the new one. To stop sharing their copilot, a student changes the password.
 
 ## If something fails
 
-1. Run `npm run doctor` and do what its ✗ lines say. If a fix needs the student, tell them
-   exactly what to click.
+1. Tell the student you're checking every part of their setup, then run `npm run doctor` and do
+   what its ✗ lines say. If a fix needs the student, tell them exactly what to click. If a fix
+   would delete stored data (deleting their Pinecone index, say), follow "Repairs that can
+   delete data" in AGENTS.md first.
 2. Never ask for keys in the chat. To change a key, use `npm run keys`.
 3. Windows: if PowerShell says running scripts is disabled, run `npm.cmd` and `npx.cmd` instead
    of `npm` and `npx` (or, with the student's OK,

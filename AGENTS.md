@@ -21,8 +21,10 @@ what it did, so:
 - When they have to do something in a browser, say exactly where to click, using the words on
   the screen (for example: click **Add New…**, then **Project**).
 - Ask before installing anything on their computer, and say what it's for.
-- Don't show code, commands or file contents unless they ask. Report results in plain words.
-- Explain any technical word you can't avoid, in a few words.
+- Don't show code, commands or file contents unless they ask. When they ask what you ran or why,
+  show the exact command and explain it in plain words: checking an agent's work is part of the
+  course. Report results in plain words.
+- Explain any technical word you can't avoid, in a few words (see "Words to explain").
 - When something works, say so briefly and move on.
 - When something fails, don't guess: run `npm run doctor` and follow its fix lines.
 
@@ -32,6 +34,69 @@ When a student asks to set up, deploy, finish setting up or fix their copilot, u
 **setup-copilot** skill: `.agents/skills/setup-copilot/SKILL.md` (Claude Code also finds it as
 `.claude/skills/setup-copilot`). It works in five stages, pauses after each one so the student can
 check the result, and picks up where it stopped when it runs again.
+
+## Words to explain
+
+When a student meets one of these words, explain it the way the README does:
+
+- **Repository (repo):** a project's folder of files, stored on GitHub.
+- **Fork:** their own copy of the course's repository, on their GitHub account.
+- **Clone:** a copy of their fork on their computer.
+- **Deploy (or build):** Vercel putting the latest version of their site online.
+- **Key:** a password that lets their copilot use a service on their account.
+- **Environment variable:** a setting the site reads when it runs, such as a key.
+- **Terminal:** a window where commands are typed. You use it for them.
+- **Index:** the place in Pinecone where their documents' text is stored.
+- **Passage (chunk):** a short piece of a document. Files are split into passages so the copilot
+  can find the parts that answer a question.
+- **Embedding:** a list of numbers that captures what a passage means, so passages with a similar
+  meaning are found even when the words differ.
+- **Relevance:** how closely a passage matches the question, shown as a percentage under
+  **Sources Used**.
+
+## Sharing their copilot
+
+Sharing with classmates is part of the course. Before a student shares their address and
+password, tell them in plain words:
+
+- Everyone with the password has the same access they do: they can ask questions, see answers
+  drawn from all of the student's documents, and upload and delete documents.
+- Every question anyone asks uses the student's AI key's credit or allowance.
+- Changing the password signs everyone out, the student included: that's how to stop sharing
+  (see "Changing a key or the password" in the setup skill).
+- Their documents' text goes to outside services: their AI provider and Pinecone. They should
+  upload only what they're allowed to send there, check the course's rules before uploading
+  purchased cases or readings, and not share a copilot that holds them outside the course.
+
+## After setup: changing their copilot
+
+- **How it answers** (tone, length, focus) needs no code. Point them to the **Settings** button
+  (the gear icon at the top of the chat) and offer to draft new instructions with them. Settings
+  are saved in that browser only, so classmates using the shared site don't get them. Changing
+  the default for everyone is a code change: `DEFAULT_SETTINGS` in `app/types.ts` and
+  `DEFAULT_SYSTEM_PROMPT` in `serverless/backend/index.py`, together (a test checks they match).
+- **Code changes.** First explain that anything pushed to their fork's `main` branch goes live
+  within minutes. A change that fails to build leaves the previous version up, but one that builds
+  and then breaks goes live; Vercel's **Instant Rollback** (their project's **Deployments** tab)
+  brings back the previous version. Then:
+  1. Read the Gotchas under "Project reference" below, and make the smallest change that does
+     what they asked.
+  2. Before pushing, run `npm run lint`, `npm run build` and `npm run test:js`. If the change
+     touches `serverless/` (the Python backend), ask before installing uv (it installs Python),
+     then run `npm run setup` and `npm test`. If anything fails, fix it or undo the change: never
+     push a failing build.
+  3. Explain what changed in two or three plain sentences, and ask before you commit and push.
+  4. After Vercel rebuilds, run `npm run doctor` and ask them to try the site.
+  5. Warn them that their own changes can conflict with course updates when they **Sync fork**,
+     so keep changes small.
+
+## Repairs that can delete data
+
+Some fixes delete what a student has stored: deleting their Pinecone index loses the text of every
+document they uploaded, and deleting their Vercel project takes their site down. Before any repair
+like that, even one a fix line from `npm run doctor` suggests, say in plain words what will be
+lost and how they'd get it back (usually by uploading the documents again), and wait for them to
+say yes.
 
 ## Secrets: keys never go through the chat
 

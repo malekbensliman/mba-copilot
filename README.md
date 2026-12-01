@@ -1,6 +1,6 @@
 # MBA Copilot
 
-Your personal AI assistant for MBA coursework. Upload your course materials and chat with them using RAG (Retrieval-Augmented Generation).
+Your personal AI assistant for MBA coursework. Upload your course materials and chat with them using RAG (Retrieval-Augmented Generation): for each question, it finds the passages in your documents that match best, answers from them, and shows which ones it used.
 
 **Stack:** Next.js + Python (FastAPI) + Pinecone + OpenAI
 
@@ -20,7 +20,7 @@ Your personal AI assistant for MBA coursework. Upload your course materials and 
 
 ## Quick Start (For Students)
 
-You'll create a few free accounts and get your keys in your browser. Then the agent you use in VS Code (Claude Code or Codex) does the technical setup with you. **No coding required.**
+You'll create a few free accounts and get your keys in your browser. Then the agent you use in VS Code (Claude Code or Codex) does the technical setup with you. **No coding required.** It takes about an hour in all, and you can stop after any stage and pick up later.
 
 ### Step 1: Create your accounts (10 minutes)
 
@@ -34,7 +34,9 @@ Go to the [MBA Copilot repository](https://github.com/malekbensliman/mba-copilot
 
 ### Step 3: Get your keys (5 minutes)
 
-Keep these pages open. During setup you'll paste the keys into a page on your computer, never into the chat.
+Keep these pages open: you'll need the keys in Step 5.
+
+**Important:** your keys never go into your agent's chat. During setup, a page on your own computer opens for them, and it's the only place you type them. If you paste a key into the chat by mistake, create a new key on that site, delete the old one, and enter the new one in the key page.
 
 **Your AI key.** You have two options:
 
@@ -77,7 +79,9 @@ Open your agent's chat in VS Code (Claude Code or Codex) and type:
 
 > Set up my MBA Copilot
 
-Your agent works through the five stages below, one at a time. After each stage, it stops and tells you what to check; when it looks right, type **continue**. Whenever it needs you to do something, it tells you exactly where to click. If your agent's panel asks permission to run a command, allow it when it matches what your agent just said it would do.
+Your agent works through the five stages below, one at a time. After each stage, it stops and tells you what to check; when it looks right, type **continue**. Whenever it needs you to do something, it tells you exactly where to click.
+
+Before your agent runs a command, its panel asks your permission. During setup that's normal: allow it when it matches what your agent just said it would do. Say no, and ask your agent to explain, if a request mentions deleting something or doesn't match what it told you.
 
 #### Stage 1: Tools on your computer
 
@@ -107,7 +111,7 @@ Your agent works through the five stages below, one at a time. After each stage,
   3. In **Password for your site**, type the password you'll use to sign in to your copilot: at least 8 characters, and not one you use anywhere else.
   4. Click **Save and test my keys** and wait up to a minute. The page tests your keys, creates your Pinecone index and sends everything to your Vercel project.
   5. When it says **All set**, close the tab and go back to VS Code. If a line shows ✗ instead, do what it says, then click **Save and test my keys** again (boxes you leave empty keep what you already saved).
-- **What you check:** at app.pinecone.io, under **Database → Indexes**, there's an index named **mba-copilot** with **1024** dimensions. The key page created it for you.
+- **What you check:** the key page said **All set**. (If you're curious: at app.pinecone.io, under **Database → Indexes**, the key page created an index named **mba-copilot**. That's where your documents' text will be stored.)
 
 #### Stage 4: File storage and access
 
@@ -120,26 +124,34 @@ Your agent works through the five stages below, one at a time. After each stage,
 - **What your agent does:** checks every part of your setup and gives you your site's address (it ends in `.vercel.app`).
 - **What you do:**
   1. Open that address in your browser, type your site's password and click **Sign In**.
-  2. Drag a short PDF from one of your courses onto the **Drag & drop files** box in the sidebar (or click the box and pick the file), and wait until it finishes uploading.
+  2. Drag a short PDF from one of your courses onto the **Drag & drop files** box in the sidebar (or click the box and pick the file), and wait until it finishes uploading. Pick a PDF whose text you can select: your copilot can't read scanned pages.
   3. Type a question about it in the chat box and press **Enter**.
-- **What you check:** your copilot answers using your document.
+- **What you check:** your copilot answers using your document, and lists it under **Sources Used**.
 
 If you stop halfway, open the **mba-copilot** folder in VS Code later (**File → Open Recent**) and type *Set up my MBA Copilot* again. Your agent picks up where you left off.
 
-**Important:** your keys never go into the chat. You type them only into the key page, which saves them on your computer and sends them to Vercel. If you paste a key into the chat by mistake, create a new key on that site, delete the old one, and enter the new one in the key page.
+If something stops working later, tell your agent *my copilot isn't working*. It checks every part of your setup and tells you what to fix.
 
-### Step 6: Sign In
+### Step 6: Use your copilot
 
 1. Go to your site's address. It ends in `.vercel.app`; your agent gives it to you, and it's on your Vercel dashboard.
-2. Enter the password you chose on the key page.
-3. Click **Sign In**.
-4. You're in! You'll stay logged in for 30 days.
+2. Enter the password you chose on the key page and click **Sign In**. You stay signed in for 30 days after your last visit, until the password changes.
 
-**Note:** Anyone with your password can access the app. Keep it secure!
+Some tips:
+
+- **What to upload:** PDF, Word, PowerPoint, text, Markdown and CSV files. Your copilot reads text only, so scanned pages, and charts or tables saved as pictures, give it nothing to work from.
+- **Ask specific questions.** *What were the three options in the case, and the main risk of each?* gets a better answer than *Tell me about the case.*
+- **Check the sources.** Under each answer, **Sources Used** lists the passages it read and how closely each matched your question. If it says no passage reached your **Minimum Relevance**, your documents may not cover the question.
+- **Change how it answers** with the **Settings** button (the gear icon at the top of the chat): the model, how many passages it reads, the minimum relevance, and its instructions (for example, *Keep answers under 150 words*). Settings are saved in that browser only. To go back to the course's settings, click **Reset to Defaults**, then **Save Changes**.
 
 ### Step 7: Managing Access
 
-**To share access with someone:** give them your site's address and your password (via a secure channel).
+**To share access with someone:** give them your site's address and your password (via a secure channel). They get the same access you have:
+
+- They can ask questions, and each question uses your AI key's credit or allowance.
+- They see answers drawn from all of your documents, and they can upload and delete documents.
+
+Your documents are sent to outside services: their text goes to your AI provider and to Pinecone. Upload only what you're allowed to send there. Check your course's rules before uploading purchased cases or readings, and don't share a copilot that holds them with anyone outside the course.
 
 **To change your password:** ask your agent to *change my copilot's password*. It opens the key page for the new password, then rebuilds your site. This signs everyone out, you included: from then on, everyone needs the new password to sign in. To stop sharing your copilot, change the password.
 
@@ -154,6 +166,17 @@ Vercel automatically rebuilds your site whenever your fork on GitHub changes (2�
 3. Vercel redeploys automatically.
 
 If GitHub reports conflicts, one of your edits overlaps the update. Choose **Open pull request** to resolve them, not **Discard commits**, which deletes your edits.
+
+### Words you'll see
+
+- **Repository (repo):** a project's folder of files, stored on GitHub.
+- **Fork:** your own copy of the course's repository, on your GitHub account.
+- **Clone:** a copy of your fork on your computer.
+- **Deploy (or build):** Vercel putting the latest version of your site online.
+- **Key:** a password that lets your copilot use a service on your account.
+- **Index:** the place in Pinecone where your documents' text is stored.
+- **Passage:** a short piece of a document. Your files are split into passages so your copilot can find the parts that answer your question.
+- **Relevance:** how closely a passage matches your question, shown as a percentage under **Sources Used**.
 
 ---
 
