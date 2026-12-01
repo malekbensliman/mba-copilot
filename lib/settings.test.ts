@@ -41,6 +41,13 @@ test('broken or wrongly typed saved settings fall back to the defaults', () => {
   assert.deepEqual(read(JSON.stringify({ top_k: 'many', min_score: null, system_prompt: 7 })), DEFAULT_SETTINGS);
 });
 
+test('saved numbers the Settings sliders cannot produce fall back to the defaults', () => {
+  assert.deepEqual(read(JSON.stringify({ top_k: 3.5, min_score: 4 })), DEFAULT_SETTINGS);
+  assert.deepEqual(read(JSON.stringify({ top_k: 0, min_score: -0.1 })), DEFAULT_SETTINGS);
+  assert.deepEqual(read(JSON.stringify({ top_k: 11 })), DEFAULT_SETTINGS);
+  assert.deepEqual(read(JSON.stringify({ top_k: 10, min_score: 0.9 })), { ...DEFAULT_SETTINGS, top_k: 10, min_score: 0.9 });
+});
+
 test('the current default prompt is not a retired one', () => {
   assert.ok(!RETIRED_DEFAULT_PROMPTS.includes(DEFAULT_SETTINGS.system_prompt));
 });

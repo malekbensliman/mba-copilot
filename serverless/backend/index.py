@@ -11,6 +11,7 @@ import io
 import logging
 import os
 import random
+import re
 import string
 import time
 from datetime import datetime, timezone
@@ -659,6 +660,15 @@ def pick_excerpts(
     return similar[: max(1, count // 2)], bool(similar)
 
 
+# An <excerpts> or </excerpts> tag inside document text, in any case or spacing.
+_EXCERPTS_TAG = re.compile(r"<\s*/?\s*excerpts\s*>", re.IGNORECASE)
+
+
+def _defused(text: str) -> str:
+    """Document text whose excerpts tags can't open or close the block around it."""
+    return _EXCERPTS_TAG.sub("[excerpts tag]", text)
+
+
 def build_messages(
     question: str,
     excerpts: list[dict[str, Any]],
@@ -691,7 +701,9 @@ def build_messages(
                 "\nNone of them reached the student's minimum relevance score: they are the"
                 " closest matches, and may not answer the question."
             )
-        passages = "\n\n---\n\n".join(f"[Source: {c['filename']}]\n{c['text']}" for c in excerpts)
+        passages = "\n\n---\n\n".join(
+            f"[Source: {_defused(c['filename'])}]\n{_defused(c['text'])}" for c in excerpts
+        )
         context = f"{note}\n\n<excerpts>\n{passages}\n</excerpts>"
     else:
         context = (

@@ -37,11 +37,13 @@ export function readStoredSettings(
   if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return defaults;
 
   const { chat_model, top_k, min_score, system_prompt } = saved as Record<string, unknown>;
-  const isNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
+  // Only values the Settings sliders can produce: 1–10 passages, a relevance from 0 to 1.
+  const passages = typeof top_k === 'number' && Number.isInteger(top_k) && top_k >= 1 && top_k <= 10;
+  const relevance = typeof min_score === 'number' && min_score >= 0 && min_score <= 1;
   return {
     chat_model: typeof chat_model === 'string' && models.includes(chat_model) ? chat_model : defaults.chat_model,
-    top_k: isNumber(top_k) ? top_k : defaults.top_k,
-    min_score: isNumber(min_score) ? min_score : defaults.min_score,
+    top_k: passages ? (top_k as number) : defaults.top_k,
+    min_score: relevance ? (min_score as number) : defaults.min_score,
     system_prompt:
       typeof system_prompt === 'string' && !RETIRED_DEFAULT_PROMPTS.includes(system_prompt)
         ? system_prompt
