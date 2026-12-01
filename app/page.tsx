@@ -257,6 +257,7 @@ export default function Home() {
           role: 'assistant',
           content: data.answer,
           sources: data.sources,
+          weakMatches: data.weak_matches,
         },
       ]);
     } catch (err) {
@@ -928,6 +929,12 @@ export default function Home() {
                             <span className="w-1 h-4 bg-columbia-500 rounded"></span>
                             Sources Used ({msg.sources.length})
                           </button>
+                          {msg.weakMatches && (
+                            <p className="mt-2 text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                              No passage reached your Minimum Relevance setting, so these are the closest
+                              matches. Your documents may not answer this question.
+                            </p>
+                          )}
                           {expandedSources.has(i) && (
                             <div className="space-y-2.5 mt-3">
                               {msg.sources.map((source, j) => (

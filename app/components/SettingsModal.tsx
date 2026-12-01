@@ -2,6 +2,7 @@
 
 import { RotateCcw, Settings as SettingsIcon, X } from 'lucide-react';
 import { useState } from 'react';
+import { readStoredSettings, settingsToStore } from '@/lib/settings';
 import type { ChatSettings } from '../types';
 import { AVAILABLE_MODELS, DEFAULT_SETTINGS } from '../types';
 
@@ -16,20 +17,13 @@ const STORAGE_KEY = 'mba-copilot-settings';
 
 export function loadSettings(): ChatSettings {
   if (typeof window === 'undefined') return DEFAULT_SETTINGS;
-
-  const stored = localStorage.getItem(STORAGE_KEY);
-  if (stored) {
-    try {
-      return { ...DEFAULT_SETTINGS, ...JSON.parse(stored) };
-    } catch {
-      return DEFAULT_SETTINGS;
-    }
-  }
-  return DEFAULT_SETTINGS;
+  const models = AVAILABLE_MODELS.map((model) => model.value);
+  return readStoredSettings(localStorage.getItem(STORAGE_KEY), DEFAULT_SETTINGS, models);
 }
 
+// Saves only what differs from the defaults, so a default changed later still applies.
 export function saveSettings(settings: ChatSettings): void {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(settingsToStore(settings, DEFAULT_SETTINGS)));
 }
 
 export default function SettingsModal({ isOpen, onClose, settings, onSave }: SettingsModalProps) {
@@ -97,7 +91,7 @@ export default function SettingsModal({ isOpen, onClose, settings, onSave }: Set
           {/* Top-K */}
           <div>
             <label className="block text-sm font-medium text-slate-700 mb-2">
-              Documents to Retrieve: {localSettings.top_k}
+              Passages to Use: {localSettings.top_k}
             </label>
             <input
               type="range"
@@ -112,7 +106,7 @@ export default function SettingsModal({ isOpen, onClose, settings, onSave }: Set
               <span>10 (broad)</span>
             </div>
             <p className="text-xs text-slate-500 mt-1">
-              How many document chunks to retrieve for each question. More chunks = more context but potentially more noise.
+              The most passages from your documents the AI reads for each question; they&apos;re listed under Sources Used. More gives it more context, but can add noise.
             </p>
           </div>
 
@@ -135,7 +129,7 @@ export default function SettingsModal({ isOpen, onClose, settings, onSave }: Set
               <span>90% (very strict)</span>
             </div>
             <p className="text-xs text-slate-500 mt-1">
-              Only include chunks with at least this similarity score. Lower (30-40%) works better for general questions. Higher (70%+) for specific lookups.
+              Passages that match your question less closely than this are left out. If none reaches it, the AI gets the closest few, marked as weak matches. 30–40% suits most questions.
             </p>
           </div>
 
@@ -152,7 +146,7 @@ export default function SettingsModal({ isOpen, onClose, settings, onSave }: Set
               placeholder="Instructions for the AI..."
             />
             <p className="text-xs text-slate-500 mt-1">
-              Customize how the AI responds. This sets the AI&apos;s personality and behavior.
+              Customize how the AI responds. Your settings are saved in this browser only: people you share your copilot with get the defaults.
             </p>
           </div>
         </div>

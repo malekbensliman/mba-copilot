@@ -58,7 +58,7 @@ def _check(name: str, step: Callable[[], bool]) -> bool:
 
 def _chat() -> bool:
     """The chat model answers a trivial prompt."""
-    return bool(backend.generate_answer("Reply with the single word OK.", "").strip())
+    return bool(backend.generate_answer("Reply with the single word OK.", []).strip())
 
 
 def _ingest(doc_id: str) -> bool:
