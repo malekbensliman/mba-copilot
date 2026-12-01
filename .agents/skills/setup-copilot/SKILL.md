@@ -171,8 +171,9 @@ them:
 ## Changing a key or the password
 
 Run `npm run keys` (boxes they leave empty keep their saved values), then
-`npx vercel deploy --prod --yes`: Vercel uses new values only after a rebuild. After a new
-password, only the new one works for signing in; people already signed in stay signed in.
+`npx vercel deploy --prod --yes`: Vercel uses new values only after a rebuild. A new password
+signs everyone out once the rebuild is live, the student included: everyone then signs in with
+the new one. To stop sharing their copilot, a student changes the password.
 
 ## If something fails
 

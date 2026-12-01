@@ -141,7 +141,7 @@ If you stop halfway, open the **mba-copilot** folder in VS Code later (**File â†
 
 **To share access with someone:** give them your site's address and your password (via a secure channel).
 
-**To change your password:** ask your agent to *change my copilot's password*. It opens the key page for the new password, then rebuilds your site. From then on, only the new password works for signing in. People who are already signed in stay signed in.
+**To change your password:** ask your agent to *change my copilot's password*. It opens the key page for the new password, then rebuilds your site. This signs everyone out, you included: from then on, everyone needs the new password to sign in. To stop sharing your copilot, change the password.
 
 ### Step 8: Making Updates (Auto-Deploy)
 
