@@ -325,23 +325,21 @@ mba-copilot/
 
 You can make any of these changes yourself, or ask your agent to (for example: *make the answers shorter*).
 
-### Change the AI Model
+### Change the Model, Passages and Minimum Relevance
 
-In `serverless/backend/index.py`, find the `Config` class:
+Anyone using the copilot can change these in its **Settings** panel; their choices are saved in that browser only. Everyone starts from `DEFAULT_SETTINGS` in `app/types.ts`:
 
-```python
-CHAT_MODEL = "gpt-4o-mini"    # Default: good balance
-# CHAT_MODEL = "gpt-4o"       # More capable, higher cost
-# CHAT_MODEL = "gpt-3.5-turbo"  # Fastest, lowest cost
+```typescript
+chat_model: 'gpt-4o-mini',  // Model for answers; AVAILABLE_MODELS lists the choices
+top_k: 8,                   // Passages the AI reads per question ("Passages to Use")
+min_score: 0.3,             // Relevance a passage needs ("Minimum Relevance")
 ```
+
+Keep the defaults of `ChatSettings` in `serverless/backend/index.py` the same: a test checks that they match. Before adding a model to `AVAILABLE_MODELS`, check that your AI endpoint serves it.
 
 ### Customize the System Prompt
 
-Edit the default `system_prompt` in `app/types.ts` (`DEFAULT_SETTINGS`), or change it per-session in the in-app Settings panel:
-
-```typescript
-system_prompt: `You are an intelligent assistant for MBA students...`
-```
+Change `system_prompt` in `DEFAULT_SETTINGS` (`app/types.ts`) and `DEFAULT_SYSTEM_PROMPT` in `serverless/backend/index.py` to the same text (a test checks). A browser where someone saved their own prompt in Settings keeps it; everyone else gets the new default.
 
 ### Adjust RAG Settings
 
@@ -350,10 +348,10 @@ In the `Config` class in `serverless/backend/index.py` (chunking is token-based)
 ```python
 CHUNK_TOKENS_DOCS = 800          # Tokens per chunk
 CHUNK_OVERLAP_TOKENS_DOCS = 150  # Token overlap between chunks
-RETRIEVAL_TOP_K = 20             # Candidate chunks retrieved from Pinecone
-CONTEXT_MAX_CHUNKS = 8           # Best chunks passed to the LLM
-MIN_SCORE = 0.25                 # Minimum similarity (0-1)
+RETRIEVAL_TOP_K = 20             # Candidate passages retrieved from Pinecone per question
 ```
+
+New chunk sizes apply to documents uploaded afterwards; upload older documents again to re-chunk them.
 
 ### Change Colors
 
