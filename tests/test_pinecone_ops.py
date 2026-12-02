@@ -7,6 +7,7 @@ Pinecone or OpenAI services (no API keys are required to run them).
 from __future__ import annotations
 
 from collections.abc import Sequence
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 from unittest import mock
 
@@ -104,6 +105,22 @@ def test_delete_document_no_ids_skips_delete() -> None:
     assert fake.delete_calls == []
 
 
+def test_delete_document_never_deletes_another_documents_chunks() -> None:
+    """An ID that starts another document's ID deletes none of that document's chunks.
+
+    Listing by ``f"{document_id}_"`` alone lets ``"doc"`` match every document (they
+    are all ``doc_…``) and a bare timestamp match every document uploaded that second.
+    """
+    others = ["doc_123_abcdef_chunk_0", "doc_123_abcdef_chunk_1", "doc_123_zzzzzz_chunk_0"]
+    for short_id in ("doc", "doc_123"):
+        fake = FakeIndex(pages=[others])
+
+        with mock.patch.object(backend, "get_pinecone_index", return_value=fake):
+            backend.delete_document(short_id)
+
+        assert fake.delete_calls == [], short_id
+
+
 def test_delete_document_batches_large_id_sets() -> None:
     """More than 1000 IDs are deleted in batches of at most 1000."""
     document_id = "doc_big_111111"
@@ -131,3 +148,41 @@ def test_delete_document_skips_items_without_an_id() -> None:
         backend.delete_document(document_id)
 
     assert fake.delete_calls[0].get("ids") == [f"{document_id}_chunk_0"]
+
+
+class FakeQueryIndex:
+    """Stand-in for a Pinecone index that records every query and finds nothing."""
+
+    def __init__(self) -> None:
+        """Start with no queries recorded."""
+        self.query_calls: list[dict[str, Any]] = []
+
+    def query(self, **kwargs: Any) -> SimpleNamespace:
+        """Record the query and return no matches, shaped like the client's response."""
+        self.query_calls.append(kwargs)
+        return SimpleNamespace(matches=[])
+
+
+def test_query_similar_with_an_empty_selection_searches_nothing() -> None:
+    """An empty list of documents searches none of them: Pinecone isn't even asked."""
+    fake = FakeQueryIndex()
+
+    with mock.patch.object(backend, "get_pinecone_index", return_value=fake) as get_index:
+        assert backend.query_similar([0.0], document_ids=[]) == []
+
+    assert fake.query_calls == []
+    get_index.assert_not_called()
+
+
+def test_query_similar_without_a_selection_searches_everything() -> None:
+    """``None`` searches every document, unfiltered; a list searches only those documents."""
+    fake = FakeQueryIndex()
+
+    with mock.patch.object(backend, "get_pinecone_index", return_value=fake):
+        backend.query_similar([0.0])
+        backend.query_similar([0.0], document_ids=["doc_1", "doc_2"])
+
+    assert [call["filter"] for call in fake.query_calls] == [
+        None,
+        {"document_id": {"$in": ["doc_1", "doc_2"]}},
+    ]

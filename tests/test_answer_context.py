@@ -116,11 +116,49 @@ def test_the_model_is_told_when_passages_are_only_weak_matches():
 
 
 def test_the_model_is_told_when_no_passages_were_found():
-    """With nothing retrieved, the question turn says so before the question."""
+    """With documents searched and nothing found, it may suggest uploading the right ones."""
     content = backend.build_messages("q", [])[-1]["content"]
 
     assert "No excerpts" in content
+    assert "upload" in content
+    assert "general knowledge" in content
+    assert "chose to search none" not in content
     assert content.endswith("q")
+
+
+def test_the_model_is_told_when_the_student_chose_to_search_no_documents():
+    """With every document unticked on purpose, it answers generally, without the upload hint."""
+    content = backend.build_messages("q", [], nothing_selected=True)[-1]["content"]
+
+    assert "chose to search none of their documents" in content
+    assert "general knowledge" in content
+    assert "sidebar" in content
+    assert "upload" not in content
+    assert content.endswith("q")
+
+
+def _question_turn(document_ids: list[str] | None) -> str:
+    """The question turn the chat route sends the model when nothing is retrieved."""
+    create = mock.MagicMock(
+        return_value=SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content="ok"))]
+        )
+    )
+    client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
+    with (
+        mock.patch.object(backend, "generate_embedding", return_value=[0.0]),
+        mock.patch.object(backend, "query_similar", return_value=[]),
+        mock.patch.object(backend, "get_openai", return_value=client),
+    ):
+        asyncio.run(backend.chat(backend.ChatRequest(message="q", document_ids=document_ids)))
+    return create.call_args.kwargs["messages"][-1]["content"]
+
+
+def test_chat_tells_the_model_when_the_student_unticked_every_document():
+    """An empty selection was the student's choice; a search that found nothing was not."""
+    assert "chose to search none" in _question_turn([])
+    assert "chose to search none" not in _question_turn(None)
+    assert "chose to search none" not in _question_turn(["doc_1"])
 
 
 def test_chat_history_cannot_add_system_messages():

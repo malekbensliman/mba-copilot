@@ -8,6 +8,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import io
+import json
 import logging
 import os
 import random
@@ -29,7 +30,7 @@ from pptx import Presentation
 from pydantic import BaseModel
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable
+    from collections.abc import Awaitable, Callable, Sequence
 
     from fastapi import Request
     from openai import OpenAI
@@ -105,6 +106,11 @@ class Config:
     # Pinecone
     PINECONE_API_KEY = os.environ.get("PINECONE_API_KEY")
     PINECONE_INDEX = os.environ.get("PINECONE_INDEX", "mba-copilot")
+    # Moving a document is one update by metadata filter, which Pinecone limits to about
+    # 20 a second per namespace. At most 4 run at once (each a blocking call in a worker
+    # thread), and they start at least 0.1 s apart: at most about 10 a second.
+    MOVE_CONCURRENCY = 4
+    MOVE_START_INTERVAL = 0.1
 
     # RAG Settings (token-based)
     # Larger chunks to keep more context together
@@ -490,7 +496,14 @@ def query_similar(
     top_k: int | None = None,
     document_ids: list[str] | None = None,
 ) -> list[dict[str, Any]]:
-    """Query Pinecone for similar document chunks."""
+    """Query Pinecone for similar document chunks.
+
+    ``document_ids`` limits the search to those documents. ``None`` searches all of them,
+    and an empty list none: nothing is queried (Pinecone's ``$in`` filter can't be empty).
+    """
+    if document_ids is not None and not document_ids:
+        return []
+
     index = get_pinecone_index()
 
     query_filter = None
@@ -523,19 +536,22 @@ def delete_document(document_id: str) -> None:
     Pinecone serverless indexes do not support delete-by-metadata-filter, so we
     instead list every vector ID sharing this document's prefix and delete those
     IDs directly. Chunk IDs are created as ``f"{document_id}_chunk_{i}"``, so they
-    all share the prefix ``f"{document_id}_"``.
+    all share the prefix ``f"{document_id}_"``. Only IDs of exactly that form are
+    deleted: the prefix alone would let an ID that starts other documents' IDs
+    (``doc``, or a bare timestamp) delete those documents too.
 
     Args:
         document_id: The ID of the document whose chunks should be deleted.
     """
     index = get_pinecone_index()
     prefix = f"{document_id}_"
+    own_chunk = re.compile(rf"{re.escape(document_id)}_chunk_\d+")
 
     # index.list() yields one ListResponse page at a time (following pagination
     # tokens for us); each item is a ListItem carrying the vector's ``id``.
     ids_to_delete: list[str] = []
     for page in index.list(prefix=prefix):
-        ids_to_delete.extend(item.id for item in page if item.id)
+        ids_to_delete.extend(item.id for item in page if item.id and own_chunk.fullmatch(item.id))
 
     if not ids_to_delete:
         return
@@ -676,6 +692,7 @@ def build_messages(
     history: list[dict[str, Any]] | None = None,
     system_prompt: str | None = None,
     weak_matches: bool = False,
+    nothing_selected: bool = False,
 ) -> list[dict[str, str]]:
     """The chat messages for one question.
 
@@ -683,6 +700,9 @@ def build_messages(
     turn, marked as material to answer from, so a planted line in an uploaded file can't
     speak with the authority of the instructions. Only user and assistant turns are taken
     from the browser's history.
+
+    ``nothing_selected`` says the student unticked every document, so none were searched;
+    otherwise no excerpts means the documents searched held none.
     """
     messages = [{"role": "system", "content": system_prompt or DEFAULT_SYSTEM_PROMPT}]
     messages += [
@@ -705,12 +725,19 @@ def build_messages(
             f"[Source: {_defused(c['filename'])}]\n{_defused(c['text'])}" for c in excerpts
         )
         context = f"{note}\n\n<excerpts>\n{passages}\n</excerpts>"
+    elif nothing_selected:
+        context = (
+            "The student chose to search none of their documents for this question, so there"
+            " are no excerpts: don't say their documents lack the answer. Answer from general"
+            " knowledge, labelled as such. If their documents could help, you may mention"
+            " that they can tick documents in the sidebar to search them."
+        )
     else:
         context = (
-            "No excerpts from the student's documents were found for this question: either"
-            " none are selected, or nothing has been uploaded yet. If it helps, suggest"
-            " selecting or uploading the right materials, and answer from general knowledge,"
-            " labelled as such."
+            "No excerpts from the student's documents were found for this question: nothing"
+            " has been uploaded yet, or the documents searched hold no text. If it helps,"
+            " suggest uploading or selecting the right materials, and answer from general"
+            " knowledge, labelled as such."
         )
     messages.append({"role": "user", "content": f"{context}\n\nQuestion: {question}"})
     return messages
@@ -723,6 +750,7 @@ def generate_answer(
     chat_model: str | None = None,
     system_prompt: str | None = None,
     weak_matches: bool = False,
+    nothing_selected: bool = False,
 ) -> str:
     """Answer one question from these excerpts with the chat model."""
     messages = build_messages(
@@ -731,6 +759,7 @@ def generate_answer(
         history=history,
         system_prompt=system_prompt,
         weak_matches=weak_matches,
+        nothing_selected=nothing_selected,
     )
     response = get_openai().chat.completions.create(
         model=chat_model or config.CHAT_MODEL,
@@ -796,10 +825,11 @@ async def chat(request: ChatRequest) -> ChatResponse:
     try:
         settings = request.settings or ChatSettings()
 
-        # An empty selection means "no documents" (a missing one means all of them), so
-        # skip retrieval entirely; Pinecone's `$in` filter can't be empty anyway.
+        # An empty selection means the student unticked every document (a missing one means
+        # all of them), so skip retrieval entirely, and tell the model it was their choice.
+        nothing_selected = request.document_ids == []
         similar: list[dict[str, Any]] = []
-        if request.document_ids != []:
+        if not nothing_selected:
             query_embedding = generate_embedding(request.message)
 
             # Retrieve more candidates than we'll use
@@ -820,6 +850,7 @@ async def chat(request: ChatRequest) -> ChatResponse:
             chat_model=settings.chat_model,
             system_prompt=settings.system_prompt,
             weak_matches=weak,
+            nothing_selected=nothing_selected,
         )
 
         # Return sources from context_chunks (what was actually used)
@@ -856,13 +887,82 @@ def _make_file_obj(content: bytes, filename: str) -> _FileObj:
     return _FileObj(content, filename)
 
 
-async def _extract_and_dedupe(file_obj: Any, display_filename: str) -> dict[str, Any]:
-    """Parse a file into chunks and drop any prior document with the same name.
+# The most documents one upload can replace.
+MAX_REPLACE_IDS = 50
+
+
+def _check_replace_ids(value: object) -> list[str]:
+    """Return the IDs of the documents an upload replaces, or answer 400.
+
+    ``value`` is ``replace_ids`` as the browser sent it, decoded from JSON: ``None`` when
+    it sent none, otherwise a list of at most ``MAX_REPLACE_IDS`` non-blank strings.
+    """
+    if value is None:
+        return []
+    if (
+        not isinstance(value, list)
+        or len(value) > MAX_REPLACE_IDS
+        or not all(isinstance(item, str) and item.strip() for item in value)
+    ):
+        raise HTTPException(status_code=400, detail="Invalid replace_ids.")
+    return list(value)
+
+
+def _replace_ids_from_form(raw: str | None) -> list[str]:
+    """``replace_ids`` from a multipart form, where it is JSON text; a blank value means none."""
+    if raw is None or not raw.strip():
+        return []
+    try:
+        value = json.loads(raw)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail="Invalid replace_ids.") from e
+    return _check_replace_ids(value)
+
+
+def _comparable_path(path: str) -> str:
+    """A path as the browser compares it: each ``/`` segment stripped, a backslash as ``-``."""
+    return "/".join(segment.strip().replace("\\", "-") for segment in path.split("/"))
+
+
+def _delete_replaced(replace_ids: Sequence[str], path: str) -> None:
+    """Delete the documents an upload to ``path`` replaces, if they are still there.
+
+    The browser chose ``replace_ids`` when the upload started, and parsing can take tens
+    of seconds: meanwhile the student, or a classmate on the shared site, can move one of
+    them elsewhere. So one listing, just before deleting, reads where they are now, and a
+    document is deleted only if it still exists at the upload's path. The others are kept,
+    and logged.
+    """
+    if not replace_ids:
+        return
+    stored_paths = {doc.get("id"): doc.get("filename") for doc in list_documents()}
+    upload_path = _comparable_path(path)
+    for document_id in replace_ids:
+        stored = stored_paths.get(document_id)
+        if document_id not in stored_paths:
+            logger.warning("Not replacing document %s: it no longer exists", document_id)
+        elif not isinstance(stored, str) or _comparable_path(stored) != upload_path:
+            logger.warning("Not replacing document %s: it has moved", document_id)
+        else:
+            print(f"Deleting replaced document: {document_id}")
+            delete_document(document_id)
+
+
+async def _extract_and_dedupe(
+    file_obj: Any, display_filename: str, *, replace_ids: Sequence[str] = ()
+) -> dict[str, Any]:
+    """Parse a file into chunks and delete the documents it replaces.
 
     Phase 1 of batched ingestion. Does only the fast work (text extraction and
-    dedupe), so it stays well under the serverless time limit even for large
+    the deletions), so it stays well under the serverless time limit even for large
     files. Returns the chunk texts for the browser to embed in batches via
     ``/embed-batch``.
+
+    ``replace_ids`` are the documents the browser saw at this path when the upload
+    started. Once the file has parsed into text, each is deleted if it is still at the
+    path (``_delete_replaced``). Other documents listed at the path are never deleted:
+    Pinecone applies moves asynchronously, so right after a move a document can still be
+    listed at its old path.
     """
     if not config.OPENAI_API_KEY:
         raise HTTPException(
@@ -879,12 +979,7 @@ async def _extract_and_dedupe(file_obj: Any, display_filename: str) -> dict[str,
     if not structured_chunks:
         raise HTTPException(status_code=400, detail="No content to process")
 
-    # Check if document with same filename already exists and delete it
-    existing_docs = list_documents()
-    for doc in existing_docs:
-        if doc.get("filename") == display_filename:
-            print(f"Deleting existing document with filename: {display_filename}")
-            delete_document(doc["id"])
+    _delete_replaced(replace_ids, display_filename)
 
     return {
         "document_id": generate_document_id(),
@@ -941,7 +1036,8 @@ async def get_documents() -> dict[str, Any]:
         documents = list_documents()
         return {"documents": documents}
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e)) from e
+        logger.exception("Error listing documents")
+        raise HTTPException(status_code=500, detail="Couldn't load your documents.") from e
 
 
 @app.delete("/documents/{document_id}")
@@ -951,49 +1047,90 @@ async def remove_document(document_id: str) -> dict[str, bool]:
         delete_document(document_id)
         return {"success": True}
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e)) from e
+        logger.exception("Error deleting document %s", document_id)
+        raise HTTPException(status_code=500, detail="Couldn't delete the document.") from e
+
+
+class StartPacer:
+    """Spaces out starts: each begins at least ``interval`` seconds after the one before.
+
+    A burst of starts asked for at once is spread out, while one asked for after a quiet
+    spell goes straight away.
+    """
+
+    def __init__(self, interval: float, clock: Callable[[], float] = time.monotonic) -> None:
+        """Space starts ``interval`` seconds apart, timed by ``clock`` (in seconds)."""
+        self.interval = interval
+        self.clock = clock
+        self._next_start = float("-inf")
+
+    def reserve(self) -> float:
+        """Book the next start; return how many seconds to wait for it."""
+        now = self.clock()
+        start = max(now, self._next_start)
+        self._next_start = start + self.interval
+        return start - now
 
 
 @app.post("/documents/move")
 async def move_documents(request: MoveRequest) -> dict[str, list[str]]:
     """Move documents between folders by rewriting their paths.
 
-    Every path is checked before anything is written, so a bad request changes nothing.
-    A document whose update matches no chunks is reported in ``not_found``.
+    Every path is checked before anything is written, so a bad path changes nothing.
+    Then each document moves on its own, in worker threads (Pinecone's client blocks):
+    ``MOVE_CONCURRENCY`` at a time, starting ``MOVE_START_INTERVAL`` apart to stay under
+    Pinecone's rate limit. One whose update matches no chunks is reported in
+    ``not_found``, and one whose update fails in ``failed``. Each list keeps the order of
+    the request.
     """
     try:
         moves = [(move.document_id, clean_document_path(move.filename)) for move in request.moves]
     except ValueError as e:
         raise HTTPException(status_code=400, detail="Invalid folder or file name.") from e
 
-    try:
-        moved: list[str] = []
-        not_found: list[str] = []
-        for document_id, filename in moves:
-            if move_document(document_id, filename) > 0:
-                moved.append(document_id)
-            else:
-                not_found.append(document_id)
-        return {"moved": moved, "not_found": not_found}
-    except Exception as e:
-        logger.exception("Error moving documents")
-        raise HTTPException(status_code=500, detail="Failed to move documents.") from e
+    import asyncio
+
+    semaphore = asyncio.Semaphore(config.MOVE_CONCURRENCY)
+    pacer = StartPacer(config.MOVE_START_INTERVAL)
+
+    async def move_one(document_id: str, filename: str) -> str:
+        """Move one document when its turn comes; return the list it belongs in."""
+        async with semaphore:
+            await asyncio.sleep(pacer.reserve())
+            try:
+                matched = await asyncio.to_thread(move_document, document_id, filename)
+            except Exception:
+                logger.exception("Error moving document %s", document_id)
+                return "failed"
+        return "moved" if matched > 0 else "not_found"
+
+    # gather returns the outcomes in the order of the moves, whatever order they finish in.
+    outcomes = await asyncio.gather(*(move_one(doc, name) for doc, name in moves))
+    result: dict[str, list[str]] = {"moved": [], "not_found": [], "failed": []}
+    for (document_id, _), outcome in zip(moves, outcomes, strict=True):
+        result[outcome].append(document_id)
+    return result
 
 
 @app.post("/extract")
 async def extract(
     file: Annotated[UploadFile, File()],
     filename: Annotated[str | None, Form()] = None,
+    replace_ids: Annotated[str | None, Form()] = None,
 ) -> dict[str, Any]:
     """Phase 1 of batched upload: parse a file into chunks without embedding.
 
     Returns the chunk texts; the browser posts them back in batches to
     ``/embed-batch``. Keeps each request under the serverless time limit so
     large documents no longer time out during indexing.
+
+    ``replace_ids``, a JSON array of document IDs, names the documents this upload
+    replaces; they are deleted once the file has parsed.
     """
     try:
+        ids = _replace_ids_from_form(replace_ids)
         display_filename = filename or file.filename or "unknown"
-        return await _extract_and_dedupe(file, display_filename)
+        return await _extract_and_dedupe(file, display_filename, replace_ids=ids)
     except HTTPException:
         raise
     except Exception as e:
@@ -1013,6 +1150,7 @@ async def extract_from_urls(request: dict[str, Any]) -> dict[str, Any]:
 
     Downloads the parts, concatenates, parses into chunks (no embedding), and
     returns them for the browser to embed in batches via ``/embed-batch``.
+    ``replace_ids``, a list of document IDs, names the documents this upload replaces.
     """
     try:
         urls: list[str] = request.get("urls", [])
@@ -1025,6 +1163,7 @@ async def extract_from_urls(request: dict[str, Any]) -> dict[str, Any]:
             isinstance(url, str) and _is_vercel_blob_url(url) for url in urls
         ):
             raise HTTPException(status_code=400, detail="Invalid upload part URL")
+        replace_ids = _check_replace_ids(request.get("replace_ids"))
 
         import asyncio
 
@@ -1043,7 +1182,7 @@ async def extract_from_urls(request: dict[str, Any]) -> dict[str, Any]:
         )
 
         fake_file = _make_file_obj(content, filename)
-        return await _extract_and_dedupe(fake_file, filename)
+        return await _extract_and_dedupe(fake_file, filename, replace_ids=replace_ids)
 
     except HTTPException:
         raise
