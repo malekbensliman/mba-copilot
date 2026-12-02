@@ -9,6 +9,7 @@ Your personal AI assistant for MBA coursework. Upload your course materials and 
 ## Table of Contents
 
 - [Quick Start (For Students)](#quick-start-for-students)
+- [Ideas for Extending Your Copilot](#ideas-for-extending-your-copilot)
 - [For Instructors: Complete Setup](#for-instructors-complete-setup)
 - [Local Development](#local-development)
 - [Project Structure](#project-structure)
@@ -128,10 +129,9 @@ Before your agent runs a command, its panel asks your permission. During setup t
 - **What your agent does:** checks every part of your setup and gives you your site's address (it ends in `.vercel.app`).
 - **What you do:**
   1. Open that address in your browser, type your site's password and click **Sign In**.
-  2. Pick a PDF of a few pages, such as your notes, a past assignment or an article. Any PDF works for this test, as long as it holds nothing private and has real text: open it and try to highlight a sentence. If you can't, it's a scanned image, which your copilot can't read.
-  3. Drag the PDF onto the **Drag & drop files** box in the sidebar (or click the box and pick the file), and wait until it finishes uploading.
-  4. Type a question that your PDF answers in the chat box and press **Enter**.
-- **What you check:** your copilot answers using your document, and lists it under **Sources Used**.
+  2. Start adding your documents: drag them onto the **Drag & drop files** box in the sidebar (or click the box and pick them), and wait until they finish uploading. Your copilot reads text only, so scanned pages give it nothing to work from (see the tips in Step 6).
+  3. Type a question that one of your documents answers in the chat box and press **Enter**.
+- **What you check:** your copilot answers from your documents, and lists them under **Sources Used**.
 
 If you stop halfway, open the **mba-copilot** folder in VS Code later (**File → Open Recent**) and type *Set up my MBA Copilot* again. Your agent picks up where you left off.
 
@@ -146,6 +146,7 @@ Some tips:
 
 - **What to upload:** PDF, Word, PowerPoint, text, Markdown and CSV files. Your copilot reads text only, so scanned pages, and charts or tables saved as pictures, give it nothing to work from.
 - **Ask specific questions.** *What were the three options in the case, and the main risk of each?* gets a better answer than *Tell me about the case.*
+- **Choose what it searches.** Each document in the sidebar has a tick box, and so does each folder. Untick what you want left out, for example another course's folder; the chat box then shows what it will search (*Ask about 3 selected documents...*).
 - **Check the sources.** Under each answer, **Sources Used** lists the passages it read and how closely each matched your question. If it says no passage reached your **Minimum Relevance**, your documents may not cover the question.
 - **Change how it answers** with the **Settings** button (the gear icon at the top of the chat): the model, how many passages it reads, the minimum relevance, and its instructions (for example, *Keep answers under 150 words*). Settings are saved in that browser only. To go back to the course's settings, click **Reset to Defaults**, then **Save Changes**.
 
@@ -182,6 +183,33 @@ If GitHub reports conflicts, one of your edits overlaps the update. Choose **Ope
 - **Index:** the place in Pinecone where your documents' text is stored.
 - **Passage:** a short piece of a document. Your files are split into passages so your copilot can find the parts that answer your question.
 - **Relevance:** how closely a passage matches your question, shown as a percentage under **Sources Used**.
+
+---
+
+## Ideas for Extending Your Copilot
+
+Once your copilot works, you can have your agent add features to your own copy. Describe what you want in plain words; your agent checks its work before anything goes live. Keep each change small: your own changes can conflict with course updates when you click **Sync fork**.
+
+### Sync a Dropbox or Google Drive folder
+
+Instead of dragging files in, your copilot could pick up the documents you already keep in a Dropbox or Google Drive folder. There are three ways to build it, from easiest to hardest:
+
+1. **A "sync my folder" command (start here).** The Dropbox and Google Drive desktop apps already keep a copy of your cloud folder on your computer. Your agent can add a command that uploads the new and changed files in that folder to your copilot, the same way the **Drag & drop files** box does, and skips the ones it already has. It needs no new accounts or keys: you run it, or ask your agent to, after you add files. To start, tell your agent: *Add a command that uploads new and changed files from my Dropbox "MBA" folder to my copilot.*
+2. **An "Add from Google Drive" or "Add from Dropbox" button.** You pick files in Google's or Dropbox's own window instead of downloading them first. It needs a developer app, registered with Google or Dropbox, that lists your site's address. Google's setup is the longer one.
+3. **Fully automatic sync.** Your site checks the folder on a schedule and adds what's new. This is the hardest: your site has to sign in to Dropbox or Google Drive on its own, remember which files it already has, and run on a schedule, which Vercel's free plan limits. Google also ends a personal app's sign-in after 7 days while the app is in test mode, and taking it out of test mode shows an "unverified app" warning. Dropbox has no such limit.
+
+Whichever you build, everything in the folder goes to your AI provider and Pinecone, so point it at a folder that holds only what you're allowed to upload (see Step 7).
+
+### More ideas
+
+Each idea comes with a request you can give your agent to start.
+
+- **Page numbers in Sources Used,** so you can find a passage in your PDF. *Keep page numbers when you split PDFs into passages, and show them under Sources Used.* It applies to documents you upload after the change.
+- **Quiz me:** practice questions on what you're studying. *Add a "Quiz me" button that asks me five questions about the ticked documents and tells me what I got right.*
+- **Save a conversation** for your notes. *Add a button that downloads this conversation, with its sources, as a Markdown file.*
+- **A guest password** for classmates: they can ask questions, but they can't upload or delete your documents. *Add a second, guest password that can only ask questions.* This changes how sign-in works, so ask your agent to explain how it keeps the two passwords apart, and to test both.
+- **Read scanned PDFs.** Your copilot reads only text today. *When a PDF page has no text, have the AI model read the picture of the page.* This uses more of your AI allowance, and big scans take longer to upload.
+- **Test your copilot,** the way companies check an AI system before relying on it. *Help me write ten questions whose answers I know from my documents, then compare how different Settings change the answers.*
 
 ---
 

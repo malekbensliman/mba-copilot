@@ -180,13 +180,12 @@ for "continue".
 1. Run `npm run doctor`. Everything should pass. If not, follow its fix lines, then run it
    again.
 2. Give the student their site's address (from the deploy, or the doctor). Ask them to open it,
-   sign in with their password, upload a PDF of a few pages, and ask a question that the PDF
-   answers. Any PDF works for this test (their notes, a past assignment, an article), as long as
-   it holds nothing private and has real text: if they can highlight a sentence in it, the
-   copilot can read it. The copilot reads text only, with no OCR: scanned pages, and charts or
-   tables saved as pictures, give it nothing to work from.
+   sign in with their password, start adding their documents, and ask a question that one of
+   them answers. The copilot reads text only, with no OCR: scanned pages, and charts or tables
+   saved as pictures, give it nothing to work from.
 
-**Pause.** Ask: did your copilot answer from your document, and list it under **Sources Used**?
+**Pause.** Ask: did your copilot answer from your documents, and list them under **Sources
+Used**?
 If yes, congratulate them, then tell them:
 
 - To share it, they give someone the address and the password. Before they do, go through

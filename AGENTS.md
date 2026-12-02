@@ -186,10 +186,13 @@ versions, loads `.env`); its tasks wrap the main scripts and add `format` / `che
 ### Agent settings
 
 - `.claude/settings.json` is shared by everyone who opens the repo (and every fork): it lists
-  the Vercel plugin, sets reasoning effort to `medium`, and blocks reading secret files
-  (permission rules plus a hook that runs on Node). A maintainer who wants a different effort
-  sets it in `.claude/settings.local.json` (git-ignored), which outranks the shared file.
-- Codex reads its project settings from `.codex/config.toml`.
+  the Vercel plugin, sets the model to Sonnet (`sonnet`, Sonnet 5.5 today) at `medium`
+  reasoning effort, and blocks reading secret files (permission rules plus a hook that runs on
+  Node). A maintainer who wants a different model or effort sets it in
+  `.claude/settings.local.json` (git-ignored), which outranks the shared file.
+- Codex reads its project settings from `.codex/config.toml`: `medium` reasoning effort and
+  network access for setup. It pins no model, so Codex uses its everyday default; the file's
+  comment says why.
 
 ### Gotchas (load-bearing — these cause silent failures if ignored)
 
