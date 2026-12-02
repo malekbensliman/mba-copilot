@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 import io
 
 import fitz  # PyMuPDF
+import pytest
 from docx import Document
 from docx.shared import Inches as DocxInches
+from fastapi import HTTPException
 from PIL import Image
 from pptx import Presentation
 from pptx.chart.data import CategoryChartData
@@ -74,6 +77,18 @@ def test_pdf_reports_a_scanned_page_but_not_a_background() -> None:
     background = doc.new_page()
     background.insert_image(background.rect, stream=_png())
     background.insert_text((72, 72), "Text over a background")
+
+    assert backend._pdf_unread_visuals(doc.tobytes())["pictures"] == [1]
+
+
+def test_pdf_picture_stored_as_strips_counts_once() -> None:
+    """A picture saved as 30 thin strips (as Word's PDF export does) is one picture, not 30 logos."""
+    doc = fitz.open()
+    page = doc.new_page()
+    strip = _png()
+    for i in range(30):
+        top = 72 + i * 15.84
+        page.insert_image(fitz.Rect(72, top, 336, top + 15.84), stream=strip)
 
     assert backend._pdf_unread_visuals(doc.tobytes())["pictures"] == [1]
 
@@ -160,6 +175,33 @@ def test_find_unread_visuals_picks_the_reader_and_rewinds_the_file() -> None:
     assert unread is not None
     assert unread["charts"] == [1]
     assert upload.file.tell() == 0
+
+
+def _photo_only_files() -> list[_Upload]:
+    """A PDF and a Word file that each hold one photo and no text."""
+    pdf = fitz.open()
+    page = pdf.new_page()
+    page.insert_image(fitz.Rect(72, 72, 500, 700), stream=_png())
+    doc = Document()
+    doc.add_picture(io.BytesIO(_png()), width=DocxInches(5))
+    docx = io.BytesIO()
+    doc.save(docx)
+    return [_Upload(pdf.tobytes(), "photo.pdf"), _Upload(docx.getvalue(), "photo.docx")]
+
+
+@pytest.mark.parametrize("upload", _photo_only_files(), ids=lambda u: u.filename)
+def test_a_file_with_only_a_photo_says_what_it_holds(
+    upload: _Upload, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The upload is refused, and the message names the picture instead of a bare 'no content'."""
+    monkeypatch.setattr(backend.config, "OPENAI_API_KEY", "sk-test")
+    monkeypatch.setattr(backend.config, "PINECONE_API_KEY", "pc-test")
+
+    with pytest.raises(HTTPException) as refused:
+        asyncio.run(backend._extract_and_dedupe(upload, upload.filename))
+
+    assert refused.value.status_code == 400
+    assert "no text the copilot can read. It holds only 1 picture." in refused.value.detail
 
 
 def test_find_unread_visuals_skips_text_files_and_never_raises() -> None:

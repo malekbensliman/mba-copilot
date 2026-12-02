@@ -370,6 +370,38 @@ def _inside(inner: fitz.Rect, outer: fitz.Rect, tolerance: float = 1.0) -> bool:
     )
 
 
+def _merge_touching(rects: list[fitz.Rect], tolerance: float = 2.0) -> list[fitz.Rect]:
+    """Join rectangles that touch or overlap into the regions they cover together.
+
+    Some programs (Word's "Save as PDF" among them) store one picture as many thin strips:
+    joined, they are sized and counted as the one picture they show.
+    """
+    regions: list[fitz.Rect] = []
+    for rect in rects:
+        region = fitz.Rect(rect)
+        joined = True
+        while joined:
+            joined = False
+            for other in regions:
+                if (
+                    region.x0 <= other.x1 + tolerance
+                    and other.x0 <= region.x1 + tolerance
+                    and region.y0 <= other.y1 + tolerance
+                    and other.y0 <= region.y1 + tolerance
+                ):
+                    regions.remove(other)
+                    region = fitz.Rect(
+                        min(region.x0, other.x0),
+                        min(region.y0, other.y0),
+                        max(region.x1, other.x1),
+                        max(region.y1, other.y1),
+                    )
+                    joined = True
+                    break
+        regions.append(region)
+    return regions
+
+
 def _big_enough(width: float | None, height: float | None, area: float) -> bool:
     """Whether a picture is large enough to report (unknown sizes are reported)."""
     if not width or not height or not area:
@@ -425,8 +457,9 @@ def _pdf_unread_visuals(content: bytes) -> dict[str, Any]:
             if not page_area:
                 continue
             has_text = bool(page.get_text("text").strip())
-            for info in page.get_image_info():
-                share = _overlap_area(fitz.Rect(info["bbox"]), page.rect) / page_area
+            boxes = [fitz.Rect(info["bbox"]) for info in page.get_image_info()]
+            for rect in _merge_touching(boxes):
+                share = _overlap_area(rect, page.rect) / page_area
                 if share >= MIN_VISUAL_SHARE and not (has_text and share >= BACKGROUND_SHARE):
                     pictures.append(number)
             if checked_through is None:
@@ -530,6 +563,25 @@ def find_unread_visuals(file: Any) -> dict[str, Any] | None:
     except Exception:
         logger.exception("Couldn't check the upload for pictures and charts")
         return None
+
+
+def _no_text_message(file: Any) -> str:
+    """Why a file with no text can't be uploaded, naming the pictures and charts it holds."""
+    unread = find_unread_visuals(file) or {}
+    found = [
+        f"{len(items)} {word}{'' if len(items) == 1 else 's'}"
+        for items, word in (
+            (unread.get("pictures", []), "picture"),
+            (unread.get("charts", []), "chart"),
+        )
+        if items
+    ]
+    holds = f" It holds only {' and '.join(found)}." if found else ""
+    return (
+        f"This file has no text the copilot can read.{holds} The copilot reads text only: "
+        "if it's a scan or a photo, turn it into text first (in Google Drive, right-click "
+        "the file, then Open with → Google Docs) and upload that."
+    )
 
 
 def extract_structured_chunks(file: UploadFile) -> list[dict[str, Any]]:
@@ -1183,7 +1235,7 @@ async def _extract_and_dedupe(
 
     structured_chunks = extract_structured_chunks(file_obj)
     if not structured_chunks:
-        raise HTTPException(status_code=400, detail="No content to process")
+        raise HTTPException(status_code=400, detail=_no_text_message(file_obj))
 
     _delete_replaced(replace_ids, display_filename)
 
