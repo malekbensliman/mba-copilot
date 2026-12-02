@@ -21,7 +21,7 @@ if TYPE_CHECKING:
 # The path every test uploads to.
 PATH = "Week 1/report.pdf"
 
-EXTRACT_KEYS = {"document_id", "filename", "uploaded_at", "total_chunks", "chunks"}
+EXTRACT_KEYS = {"document_id", "filename", "uploaded_at", "total_chunks", "chunks", "unread"}
 
 
 def _at(path: str, *ids: str) -> list[dict[str, Any]]:

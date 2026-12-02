@@ -22,15 +22,18 @@ from urllib.parse import urlparse
 import fitz  # PyMuPDF
 import tiktoken
 from docx import Document
+from docx.oxml.ns import qn
 from dotenv import load_dotenv
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pptx import Presentation
+from pptx.enum.shapes import MSO_SHAPE_TYPE
+from pptx.shapes.picture import Picture
 from pydantic import BaseModel
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable, Sequence
+    from collections.abc import Awaitable, Callable, Iterator, Sequence
 
     from fastapi import Request
     from openai import OpenAI
@@ -324,6 +327,209 @@ def _extract_pptx_text(content: bytes) -> str:
         slides_out.append("\n".join(parts).strip())
 
     return "\n\n".join(s for s in slides_out if s).strip()
+
+
+# =============================================================================
+# Pictures and charts the copilot can't read
+# =============================================================================
+
+# A picture smaller than this share of its page or slide is taken for a logo or an
+# icon, and not reported.
+MIN_VISUAL_SHARE = 0.05
+# A picture or drawing covering at least this share of a page is taken for a
+# background (or, for a picture on a page with no text, a scanned page).
+BACKGROUND_SHARE = 0.9
+# A drawn chart has axes, gridlines, bars or slices: a cluster of fewer vector paths
+# is taken for a shaded bar, a box or a divider.
+MIN_CHART_PATHS = 5
+# Guessing at drawn charts in a PDF stops after this many seconds, so a long document
+# still parses well within the serverless time limit.
+PDF_CHART_SCAN_SECONDS = 20.0
+
+DOCX_PICTURE_URI = "http://schemas.openxmlformats.org/drawingml/2006/picture"
+DOCX_CHART_URIS = (
+    "http://schemas.openxmlformats.org/drawingml/2006/chart",
+    "http://schemas.microsoft.com/office/drawing/2014/chartex",
+)
+
+
+def _overlap_area(a: fitz.Rect, b: fitz.Rect) -> float:
+    """The area two rectangles share (0 when they don't touch)."""
+    width = min(a.x1, b.x1) - max(a.x0, b.x0)
+    height = min(a.y1, b.y1) - max(a.y0, b.y0)
+    return max(0.0, width) * max(0.0, height)
+
+
+def _inside(inner: fitz.Rect, outer: fitz.Rect, tolerance: float = 1.0) -> bool:
+    """Whether ``inner`` lies within ``outer``, give or take ``tolerance`` points."""
+    return (
+        inner.x0 >= outer.x0 - tolerance
+        and inner.y0 >= outer.y0 - tolerance
+        and inner.x1 <= outer.x1 + tolerance
+        and inner.y1 <= outer.y1 + tolerance
+    )
+
+
+def _big_enough(width: float | None, height: float | None, area: float) -> bool:
+    """Whether a picture is large enough to report (unknown sizes are reported)."""
+    if not width or not height or not area:
+        return True
+    return width * height / area >= MIN_VISUAL_SHARE
+
+
+def _pdf_drawn_charts(page: Any, page_area: float) -> int:
+    """How many probable charts a PDF page draws with vector shapes rather than a picture.
+
+    A guess: a cluster of drawings that is large, isn't the page background, is made of
+    several paths, and isn't a table PyMuPDF recognizes.
+    """
+    drawings = page.get_drawings()
+    if not drawings:
+        return 0
+    candidates: list[fitz.Rect] = []
+    for rect in page.cluster_drawings(drawings=drawings):
+        area = rect.width * rect.height
+        share = area / page_area
+        # Containment, not overlap: an axis or gridline has no area.
+        paths = sum(1 for d in drawings if _inside(fitz.Rect(d["rect"]), rect))
+        if MIN_VISUAL_SHARE <= share < BACKGROUND_SHARE and paths >= MIN_CHART_PATHS:
+            candidates.append(rect)
+    if not candidates:
+        return 0
+    tables = [fitz.Rect(t.bbox) for t in page.find_tables().tables]
+    return sum(
+        1
+        for rect in candidates
+        if not any(_overlap_area(rect, table) >= 0.5 * rect.width * rect.height for table in tables)
+    )
+
+
+def _pdf_unread_visuals(content: bytes) -> dict[str, Any]:
+    """The pages of a PDF that hold pictures, and those that probably draw charts.
+
+    Each list has one entry per picture or chart: its page number. A picture covering a
+    page that has text is a background and is skipped; one covering a page with no text
+    is a scanned page and is reported. Drawn charts are only guessed at, and the guessing
+    stops after ``PDF_CHART_SCAN_SECONDS``: ``charts_checked_through`` is then the last
+    page checked.
+    """
+    pictures: list[int] = []
+    charts: list[int] = []
+    checked_through: int | None = None
+    deadline = time.monotonic() + PDF_CHART_SCAN_SECONDS
+    doc = fitz.open(stream=content, filetype="pdf")
+    try:
+        for number in range(1, doc.page_count + 1):
+            page = doc[number - 1]
+            page_area = page.rect.width * page.rect.height
+            if not page_area:
+                continue
+            has_text = bool(page.get_text("text").strip())
+            for info in page.get_image_info():
+                share = _overlap_area(fitz.Rect(info["bbox"]), page.rect) / page_area
+                if share >= MIN_VISUAL_SHARE and not (has_text and share >= BACKGROUND_SHARE):
+                    pictures.append(number)
+            if checked_through is None:
+                if time.monotonic() > deadline:
+                    checked_through = number - 1
+                else:
+                    charts.extend([number] * _pdf_drawn_charts(page, page_area))
+        return {
+            "unit": "page",
+            "pictures": pictures,
+            "charts": charts,
+            "charts_are_guesses": True,
+            "charts_checked_through": checked_through,
+        }
+    finally:
+        doc.close()
+
+
+def _pptx_shapes(shapes: Any) -> Iterator[Any]:
+    """Every shape in a slide's shape tree, including those inside groups."""
+    for shape in shapes:
+        if shape.shape_type == MSO_SHAPE_TYPE.GROUP:
+            yield from _pptx_shapes(shape.shapes)
+        else:
+            yield shape
+
+
+def _pptx_unread_visuals(content: bytes) -> dict[str, Any]:
+    """The slides of a deck that hold pictures and charts: one entry per picture or chart."""
+    prs = Presentation(io.BytesIO(content))
+    slide_area = float((prs.slide_width or 0) * (prs.slide_height or 0))
+    pictures: list[int] = []
+    charts: list[int] = []
+    for number, slide in enumerate(prs.slides, start=1):
+        for shape in _pptx_shapes(slide.shapes):
+            if getattr(shape, "has_chart", False):
+                charts.append(number)
+            elif isinstance(shape, Picture) and _big_enough(shape.width, shape.height, slide_area):
+                pictures.append(number)
+    return {
+        "unit": "slide",
+        "pictures": pictures,
+        "charts": charts,
+        "charts_are_guesses": False,
+        "charts_checked_through": None,
+    }
+
+
+def _docx_unread_visuals(content: bytes) -> dict[str, Any]:
+    """The pictures and charts in a Word document's body.
+
+    Word has no fixed page numbers, so each entry is ``None``: only the counts are known.
+    """
+    doc = Document(io.BytesIO(content))
+    section = doc.sections[0] if len(doc.sections) else None
+    page_area = float((section.page_width or 0) * (section.page_height or 0)) if section else 0.0
+    pictures: list[None] = []
+    charts: list[None] = []
+    for graphic in doc.element.body.iter(qn("a:graphicData")):
+        uri = graphic.get("uri")
+        if uri in DOCX_CHART_URIS:
+            charts.append(None)
+        elif uri == DOCX_PICTURE_URI:
+            # graphicData sits in a:graphic, inside the wp:inline or wp:anchor that sizes it.
+            frame = graphic.getparent()
+            container = frame.getparent() if frame is not None else None
+            extent = container.find(qn("wp:extent")) if container is not None else None
+            width = float(extent.get("cx", 0)) if extent is not None else None
+            height = float(extent.get("cy", 0)) if extent is not None else None
+            if _big_enough(width, height, page_area):
+                pictures.append(None)
+    return {
+        "unit": None,
+        "pictures": pictures,
+        "charts": charts,
+        "charts_are_guesses": False,
+        "charts_checked_through": None,
+    }
+
+
+def find_unread_visuals(file: Any) -> dict[str, Any] | None:
+    """The pictures and charts in an uploaded file, which the copilot can't read.
+
+    Covers PDF, PowerPoint and Word files; other types return ``None``. Never raises: on
+    any problem it logs and returns ``None``, so the upload goes ahead without the report.
+    """
+    try:
+        filename = file.filename.lower()
+        readers = {
+            ".pdf": _pdf_unread_visuals,
+            ".pptx": _pptx_unread_visuals,
+            ".docx": _docx_unread_visuals,
+        }
+        reader = next((r for ext, r in readers.items() if filename.endswith(ext)), None)
+        if reader is None:
+            return None
+        file.file.seek(0)
+        content = file.file.read()
+        file.file.seek(0)
+        return reader(content)
+    except Exception:
+        logger.exception("Couldn't check the upload for pictures and charts")
+        return None
 
 
 def extract_structured_chunks(file: UploadFile) -> list[dict[str, Any]]:
@@ -987,6 +1193,7 @@ async def _extract_and_dedupe(
         "uploaded_at": datetime.now(timezone.utc).isoformat(),
         "total_chunks": len(structured_chunks),
         "chunks": structured_chunks,
+        "unread": find_unread_visuals(file_obj),
     }
 
 
