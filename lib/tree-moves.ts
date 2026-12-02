@@ -1,7 +1,8 @@
 /**
  * Plans for reorganising the document tree: moving documents and folders, renaming
- * folders, and keeping the list of empty folders in step. Pure functions, free of
- * React and Next.js imports, so `node --test` runs them directly.
+ * folders, and keeping the list of empty folders in step, with every path cleaned the
+ * way the backend stores it (`cleanPath`). Pure functions, free of React and Next.js
+ * imports, so `node --test` runs them directly.
  *
  * A folder isn't stored anywhere: it is the `/`-separated path at the start of its
  * documents' names. Moving or renaming a folder means giving those documents new paths.
@@ -13,8 +14,11 @@ export interface DocMove {
   filename: string;
 }
 
-/** The moves to send, or why the change is refused (then nothing is sent). */
-export type MovePlan = { moves: DocMove[] } | { error: string };
+/**
+ * The moves to send and the folder they concern (the folder a moved document lands in, or
+ * a moved or renamed folder's new path), or why the change is refused (then nothing is sent).
+ */
+export type MovePlan = { moves: DocMove[]; folder: string } | { error: string };
 
 /** The two fields of a document a plan needs. */
 export interface DocRef {
@@ -22,10 +26,44 @@ export interface DocRef {
   filename: string;
 }
 
-/** localStorage key holding the empty folders the student created (browser only). */
+/**
+ * localStorage key holding the empty folders kept in this browser: made with "New folder",
+ * or left empty by a move.
+ */
 export const FOLDERS_KEY = 'mba-copilot:folders';
 
 const MAX_FOLDER_NAME = 100;
+
+/** The backend's longest document path (`MAX_DOCUMENT_PATH_LENGTH`). */
+const MAX_PATH_LENGTH = 512;
+
+// The edges of a segment to trim: what Python's str.strip() removes (the backend uses it),
+// plus what JavaScript's trim() removes. Trimming both means the backend never changes a
+// path cleaned here, so what the browser shows is what a reload brings back.
+const SEGMENT_EDGES = /^[\s\x1c-\x1f\x85]+|[\s\x1c-\x1f\x85]+$/g;
+
+/**
+ * A document or folder path cleaned the way the backend stores it (`clean_document_path`):
+ * every `/`-separated segment trimmed, and each backslash turned into "-". Null when a
+ * segment is empty, "." or "..", or the path is too long: the backend refuses those.
+ * Every path the tree creates or changes goes through here.
+ */
+export function cleanPath(path: string): string | null {
+  const segments = path
+    .split('/')
+    .map((segment) => segment.replace(SEGMENT_EDGES, '').replace(/\\/g, '-'));
+  if (segments.some((segment) => segment === '' || segment === '.' || segment === '..')) {
+    return null;
+  }
+  const cleaned = segments.join('/');
+  // Counted in characters, as Python's len() does, not UTF-16 units.
+  return [...cleaned].length > MAX_PATH_LENGTH ? null : cleaned;
+}
+
+/** Why a path that `cleanPath` refuses can't be used, naming what was going there. */
+const pathError = (name: string): string =>
+  `"${name}" can't go there: full names, folders included, can be at most ` +
+  `${MAX_PATH_LENGTH} characters, and folder names can't be blank.`;
 
 /** Why a folder name can't be used, or null when it can. */
 export function folderNameError(name: string): string | null {
@@ -87,16 +125,18 @@ function rebaseDocuments(docs: readonly DocRef[], from: string, to: string): Map
 }
 
 /**
- * Turn new paths into a plan: drop the ones that don't change, and refuse the whole
- * change if a moved document would land on another document's path.
+ * Turn new paths into a plan: clean them the way the backend will, drop the ones that
+ * don't change, and refuse the whole change if a path can't be cleaned or a moved
+ * document would land on another document's path.
  */
-function finish(docs: readonly DocRef[], renamed: Map<string, string>): MovePlan {
+function finish(docs: readonly DocRef[], renamed: Map<string, string>, folder: string): MovePlan {
   const moves: DocMove[] = [];
   for (const doc of docs) {
     const target = renamed.get(doc.id);
-    if (target !== undefined && target !== doc.filename) {
-      moves.push({ document_id: doc.id, filename: target });
-    }
+    if (target === undefined) continue;
+    const cleaned = cleanPath(target);
+    if (cleaned === null) return { error: pathError(baseName(target)) };
+    if (cleaned !== doc.filename) moves.push({ document_id: doc.id, filename: cleaned });
   }
   const movedIds = new Set(moves.map((move) => move.document_id));
   const taken = new Set(docs.filter((doc) => !movedIds.has(doc.id)).map((doc) => doc.filename));
@@ -107,23 +147,54 @@ function finish(docs: readonly DocRef[], renamed: Map<string, string>): MovePlan
     }
     taken.add(move.filename);
   }
-  return { moves };
+  return { moves, folder };
 }
 
-/** Move one document into `targetFolder` (`''` is the top level), keeping its name. */
+/**
+ * Move one document into `targetFolder` (`''` is the top level), keeping its name.
+ * The plan's `folder` is where the document lands, cleaned like its path.
+ */
 export function planMoveDocument(
   docs: readonly DocRef[],
   documentId: string,
   targetFolder: string,
 ): MovePlan {
   const doc = docs.find((d) => d.id === documentId);
-  if (!doc) return { moves: [] };
-  return finish(docs, new Map([[doc.id, joinPath(targetFolder, baseName(doc.filename))]]));
+  // Dropped where it already is: nothing to do, even in a folder saved before cleaning.
+  if (!doc || parentOf(doc.filename) === targetFolder) return { moves: [], folder: targetFolder };
+  const target = joinPath(targetFolder, baseName(doc.filename));
+  return finish(docs, new Map([[doc.id, target]]), parentOf(cleanPath(target) ?? target));
+}
+
+/**
+ * A new empty folder named `name` inside `parent` (`''` is the top level): its cleaned
+ * path, or why it can't be made. `emptyFolders` are the student's other empty folders.
+ */
+export function planNewFolder(
+  docs: readonly DocRef[],
+  emptyFolders: readonly string[],
+  parent: string,
+  name: string,
+): { folder: string } | { error: string } {
+  const problem = folderNameError(name);
+  if (problem) return { error: problem };
+  const folder = cleanPath(joinPath(parent, name.trim()));
+  if (folder === null) return { error: pathError(name.trim()) };
+  if (existingFolders(docs, emptyFolders).has(folder)) {
+    return { error: 'A folder with that name is already there.' };
+  }
+  return { folder };
+}
+
+/** True when a folder may be moved into `targetFolder`: not into itself or its own subfolders. */
+export function canMoveFolderInto(folderPath: string, targetFolder: string): boolean {
+  return targetFolder !== folderPath && !isInside(targetFolder, folderPath);
 }
 
 /**
  * Move a folder, with everything inside it, into `targetFolder` (`''` is the top level).
  * `emptyFolders` are the student's empty folders, which count when checking for a clash.
+ * The plan's `folder` is the folder's new path.
  */
 export function planMoveFolder(
   docs: readonly DocRef[],
@@ -131,17 +202,18 @@ export function planMoveFolder(
   targetFolder: string,
   emptyFolders: readonly string[] = [],
 ): MovePlan {
-  if (targetFolder === folderPath || isInside(targetFolder, folderPath)) {
+  if (!canMoveFolderInto(folderPath, targetFolder)) {
     return { error: "A folder can't be moved into itself." };
   }
-  const newFolder = joinPath(targetFolder, baseName(folderPath));
+  const newFolder = cleanPath(joinPath(targetFolder, baseName(folderPath)));
+  if (newFolder === null) return { error: pathError(baseName(folderPath)) };
   return (
     folderTakenError(docs, emptyFolders, folderPath, newFolder) ??
-    finish(docs, rebaseDocuments(docs, folderPath, newFolder))
+    finish(docs, rebaseDocuments(docs, folderPath, newFolder), newFolder)
   );
 }
 
-/** Rename a folder in place; every path inside it follows. */
+/** Rename a folder in place; every path inside it follows. The plan's `folder` is its new path. */
 export function planRenameFolder(
   docs: readonly DocRef[],
   folderPath: string,
@@ -150,10 +222,11 @@ export function planRenameFolder(
 ): MovePlan {
   const problem = folderNameError(newName);
   if (problem) return { error: problem };
-  const newFolder = joinPath(parentOf(folderPath), newName.trim());
+  const newFolder = cleanPath(joinPath(parentOf(folderPath), newName.trim()));
+  if (newFolder === null) return { error: pathError(newName.trim()) };
   return (
     folderTakenError(docs, emptyFolders, folderPath, newFolder) ??
-    finish(docs, rebaseDocuments(docs, folderPath, newFolder))
+    finish(docs, rebaseDocuments(docs, folderPath, newFolder), newFolder)
   );
 }
 
@@ -167,4 +240,82 @@ export function rebaseFolderPaths(paths: readonly string[], from: string, to: st
 /** The empty-folder list without `folderPath` and the folders inside it. */
 export function removeFolderPaths(paths: readonly string[], folderPath: string): string[] {
   return paths.filter((path) => path !== folderPath && !isInside(path, folderPath));
+}
+
+/** The documents with saved moves applied: each moved document gets its new path. */
+export function applyMoves<T extends DocRef>(docs: readonly T[], saved: readonly DocMove[]): T[] {
+  const newPaths = new Map(saved.map((move) => [move.document_id, move.filename]));
+  return docs.map((doc) => {
+    const filename = newPaths.get(doc.id);
+    return filename === undefined ? doc : { ...doc, filename };
+  });
+}
+
+/**
+ * The empty-folder list after `saved` moves of `docs`. Every folder the moves left
+ * without documents is kept, so a folder that came from an upload stays like one made
+ * with "New folder". `folder` is a folder that moved or was renamed as a whole: its empty
+ * subfolders go along, and it isn't left behind at its old path.
+ */
+export function foldersAfterMove(
+  emptyFolders: readonly string[],
+  docs: readonly DocRef[],
+  saved: readonly DocMove[],
+  folder?: { from: string; to: string },
+): string[] {
+  const kept = folder ? rebaseFolderPaths(emptyFolders, folder.from, folder.to) : [...emptyFolders];
+  const stillUsed = existingFolders(applyMoves(docs, saved), []);
+  for (const path of existingFolders(docs, [])) {
+    const wentAlong = folder !== undefined && (path === folder.from || isInside(path, folder.from));
+    if (!wentAlong && !stillUsed.has(path) && !kept.includes(path)) kept.push(path);
+  }
+  return kept;
+}
+
+/** What saving moves did, for the tree and the student. */
+export interface MoveOutcome {
+  /** The moves the backend applied. */
+  saved: DocMove[];
+  /** What to tell the student when not every move was saved, or null when all were. */
+  error: string | null;
+}
+
+/** `text` as a full sentence: ending in a full stop unless it ends in punctuation already. */
+const asSentence = (text: string): string => {
+  const trimmed = text.trim();
+  return /[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`;
+};
+
+/** The strings in `value` when it is a list, else none. */
+const stringsIn = (value: unknown): string[] =>
+  Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
+
+const RELOAD = 'Reload the page to see where your documents are.';
+
+/**
+ * Read the reply to `POST /backend/documents/move`: `ok` is the HTTP status check and
+ * `body` the parsed JSON (anything, when it couldn't be read). A 200 lists the documents
+ * `moved`, `not_found` and `failed`; one the reply doesn't mention counts as not moved,
+ * like a failed one. Any other status means nothing was saved.
+ */
+export function moveOutcome(moves: readonly DocMove[], ok: boolean, body: unknown): MoveOutcome {
+  const reply: Record<string, unknown> = typeof body === 'object' && body !== null ? { ...body } : {};
+  if (!ok) {
+    const reason = [reply.detail, reply.error].find(
+      (value): value is string => typeof value === 'string' && value.trim() !== '',
+    );
+    return { saved: [], error: `${asSentence(reason ?? 'Moving failed.')} ${RELOAD}` };
+  }
+  const moved = stringsIn(reply.moved);
+  const notFound = stringsIn(reply.not_found);
+  const saved = moves.filter((move) => moved.includes(move.document_id));
+  const missing = moves.filter(
+    (move) => !moved.includes(move.document_id) && notFound.includes(move.document_id),
+  ).length;
+  const unmoved = moves.length - saved.length - missing; // failed, or left out of the reply
+  const problems = [
+    missing > 0 ? `${missing} document${missing === 1 ? ' was' : 's were'} not found.` : '',
+    unmoved > 0 ? `${unmoved} document${unmoved === 1 ? '' : 's'} couldn't be moved.` : '',
+  ].filter(Boolean);
+  return { saved, error: problems.length > 0 ? `${problems.join(' ')} ${RELOAD}` : null };
 }

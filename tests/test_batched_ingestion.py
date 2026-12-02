@@ -3,43 +3,179 @@
 from __future__ import annotations
 
 import asyncio
-from typing import Any
+import hashlib
+import json
+from types import SimpleNamespace
+from typing import TYPE_CHECKING, Any
 
 import httpx
 import pytest
 from fastapi import HTTPException
+from fastapi.testclient import TestClient
 
 from serverless.backend import index as backend
 
+if TYPE_CHECKING:
+    from collections.abc import Callable, Sequence
 
-def test_extract_and_dedupe_returns_chunks_and_drops_same_name(monkeypatch) -> None:
-    """Phase 1 returns the parsed chunks and deletes only the same-name doc."""
+# The path every test uploads to. Pinecone applies moves asynchronously, so a document
+# moved away from it a moment ago can still be listed there.
+PATH = "Week 1/report.pdf"
+MOVED_AWAY = {"id": "moved_doc", "filename": PATH}
+
+EXTRACT_KEYS = {"document_id", "filename", "uploaded_at", "total_chunks", "chunks"}
+
+
+@pytest.fixture
+def ingest(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
+    """Parse every upload into two chunks; record parses, listings and deletions."""
     monkeypatch.setattr(backend.config, "OPENAI_API_KEY", "sk-test")
     monkeypatch.setattr(backend.config, "PINECONE_API_KEY", "pc-test")
-    monkeypatch.setattr(
-        backend,
-        "extract_structured_chunks",
-        lambda _file: [{"text": "a", "chunk_index": 0}, {"text": "b", "chunk_index": 1}],
-    )
-    monkeypatch.setattr(
-        backend,
-        "list_documents",
-        lambda: [
-            {"id": "old_doc", "filename": "report.pdf"},
-            {"id": "keep_doc", "filename": "other.pdf"},
-        ],
-    )
-    deleted: list[str] = []
-    monkeypatch.setattr(backend, "delete_document", lambda doc_id: deleted.append(doc_id))
+    record = SimpleNamespace(parsed=0, listed=0, deleted=[])
 
-    result = asyncio.run(backend._extract_and_dedupe(object(), "report.pdf"))
+    def parse(_file: Any) -> list[dict[str, Any]]:
+        """Stand-in for extract_structured_chunks: two chunks, whatever the file."""
+        record.parsed += 1
+        return [{"text": "a", "chunk_index": 0}, {"text": "b", "chunk_index": 1}]
 
-    assert result["filename"] == "report.pdf"
+    def list_documents() -> list[dict[str, Any]]:
+        """Stand-in listing that still shows a moved document at its old path."""
+        record.listed += 1
+        return [MOVED_AWAY]
+
+    monkeypatch.setattr(backend, "extract_structured_chunks", parse)
+    monkeypatch.setattr(backend, "list_documents", list_documents)
+    monkeypatch.setattr(backend, "delete_document", record.deleted.append)
+    return record
+
+
+def test_extract_never_deletes_a_document_because_of_its_path(ingest: SimpleNamespace) -> None:
+    """With nothing to replace, an upload deletes nothing, even a document listed at its path."""
+    result = asyncio.run(backend._extract_and_dedupe(object(), PATH))
+
+    assert ingest.deleted == []
+    assert ingest.listed == 0
+    assert set(result) == EXTRACT_KEYS
+    assert result["filename"] == PATH
     assert result["total_chunks"] == 2
     assert result["document_id"].startswith("doc_")
     assert [c["chunk_index"] for c in result["chunks"]] == [0, 1]
-    # Only the document sharing the filename is removed.
-    assert deleted == ["old_doc"]
+
+
+def test_extract_deletes_exactly_the_documents_it_replaces(ingest: SimpleNamespace) -> None:
+    """The documents the browser says the upload replaces are deleted, and only those."""
+    asyncio.run(backend._extract_and_dedupe(object(), PATH, replace_ids=["d1", "d2"]))
+
+    assert ingest.deleted == ["d1", "d2"]
+    assert ingest.listed == 0
+
+
+def _unreadable(_file: Any) -> list[dict[str, Any]]:
+    """Stand-in parser for a file that can't be read."""
+    raise ValueError("unreadable")
+
+
+def _empty(_file: Any) -> list[dict[str, Any]]:
+    """Stand-in parser for a file with no text in it."""
+    return []
+
+
+@pytest.mark.parametrize(("parse", "error"), [(_unreadable, ValueError), (_empty, HTTPException)])
+def test_a_file_without_text_replaces_nothing(
+    ingest: SimpleNamespace,
+    monkeypatch: pytest.MonkeyPatch,
+    parse: Callable[[Any], list[dict[str, Any]]],
+    error: type[Exception],
+) -> None:
+    """Replaced documents are deleted only once the new file has parsed into text."""
+    monkeypatch.setattr(backend, "extract_structured_chunks", parse)
+
+    with pytest.raises(error):
+        asyncio.run(backend._extract_and_dedupe(object(), PATH, replace_ids=["d1"]))
+
+    assert ingest.deleted == []
+
+
+@pytest.fixture
+def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
+    """A client for the backend that passes its internal-auth gate, as the Next proxy does."""
+    monkeypatch.setenv("AUTH_SECRET", "test-secret")
+    token = hashlib.sha256(b"test-secret").hexdigest()
+    return TestClient(backend.app, headers={"x-internal-auth": token})
+
+
+def _upload(client: TestClient, **fields: str) -> Any:
+    """POST a small file to /extract as multipart, as the browser does, with these fields.
+
+    Returns the client's response: an httpx2 one when httpx2 is installed.
+    """
+    return client.post(
+        "/extract",
+        files={"file": ("report.pdf", b"%PDF-1.7", "application/pdf")},
+        data={"filename": PATH, **fields},
+    )
+
+
+def test_extract_form_names_the_documents_it_replaces(
+    client: TestClient, ingest: SimpleNamespace
+) -> None:
+    """The multipart field replace_ids, a JSON array of IDs, says which documents go."""
+    response = _upload(client, replace_ids=json.dumps(["d1", "d2"]))
+
+    assert response.status_code == 200
+    assert ingest.deleted == ["d1", "d2"]
+    assert set(response.json()) == EXTRACT_KEYS
+    assert response.json()["filename"] == PATH
+
+
+@pytest.mark.parametrize(
+    "fields", [{}, {"replace_ids": ""}, {"replace_ids": "[]"}, {"replace_ids": "null"}]
+)
+def test_extract_form_without_ids_deletes_nothing(
+    client: TestClient, ingest: SimpleNamespace, fields: dict[str, str]
+) -> None:
+    """A missing or empty replace_ids replaces nothing, whatever is listed at the path."""
+    response = _upload(client, **fields)
+
+    assert response.status_code == 200
+    assert ingest.deleted == []
+    assert ingest.listed == 0
+
+
+def test_extract_form_accepts_50_ids(client: TestClient, ingest: SimpleNamespace) -> None:
+    """Fifty IDs is the most one upload can replace."""
+    ids = [f"d{i}" for i in range(50)]
+
+    response = _upload(client, replace_ids=json.dumps(ids))
+
+    assert response.status_code == 200
+    assert ingest.deleted == ids
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        '"d1"',  # a string, not a list
+        '{"ids": ["d1"]}',  # an object
+        "[1]",  # not strings
+        '["d1", null]',
+        '["d1", ""]',  # an empty ID
+        '["  "]',
+        json.dumps([f"d{i}" for i in range(51)]),  # too many
+        "d1",  # not JSON
+        '["d1"',
+    ],
+)
+def test_extract_form_rejects_malformed_ids_before_parsing(
+    client: TestClient, ingest: SimpleNamespace, value: str
+) -> None:
+    """A malformed replace_ids is a 400, before the file is parsed or anything deleted."""
+    response = _upload(client, replace_ids=value)
+
+    assert response.status_code == 400
+    assert response.json() == {"detail": "Invalid replace_ids."}
+    assert ingest.parsed == 0
+    assert ingest.deleted == []
 
 
 def test_embed_and_store_uses_chunk_index_for_ids(monkeypatch) -> None:
@@ -109,8 +245,13 @@ class _FakeResponse:
             )
 
 
-def _fake_blob_downloads(monkeypatch, status: int = 200) -> list[dict[str, Any]]:
-    """Patch httpx.AsyncClient and parsing; return the list every GET is recorded in."""
+def _fake_blob_downloads(
+    monkeypatch, status: int = 200, extracted: list[dict[str, Any]] | None = None
+) -> list[dict[str, Any]]:
+    """Patch httpx.AsyncClient and parsing; return the list every GET is recorded in.
+
+    Each parse is recorded in ``extracted``, when given, with the IDs it replaces.
+    """
     calls: list[dict[str, Any]] = []
 
     class FakeClient:
@@ -132,8 +273,12 @@ def _fake_blob_downloads(monkeypatch, status: int = 200) -> list[dict[str, Any]]
             calls.append({"url": url, "headers": headers})
             return _FakeResponse(url, status)
 
-    async def fake_extract(file_obj: Any, filename: str) -> dict[str, Any]:
-        """Skip real parsing; return a minimal extract result."""
+    async def fake_extract(
+        file_obj: Any, filename: str, *, replace_ids: Sequence[str] = ()
+    ) -> dict[str, Any]:
+        """Skip real parsing; record the call and return a minimal extract result."""
+        if extracted is not None:
+            extracted.append({"filename": filename, "replace_ids": list(replace_ids)})
         return {"document_id": "doc_1", "filename": filename, "total_chunks": 0, "chunks": []}
 
     monkeypatch.setattr("httpx.AsyncClient", FakeClient)
@@ -180,3 +325,41 @@ def test_extract_from_urls_rejected_signed_link_returns_clean_error(monkeypatch)
 
     assert exc.value.status_code == 500
     assert exc.value.detail == "Failed to extract the document."
+
+
+def test_extract_from_urls_passes_on_the_ids_it_replaces(monkeypatch) -> None:
+    """The JSON field replace_ids names the documents to delete; without it, none are."""
+    extracted: list[dict[str, Any]] = []
+    _fake_blob_downloads(monkeypatch, extracted=extracted)
+
+    for extra in ({"replace_ids": ["d1", "d2"]}, {}, {"replace_ids": []}, {"replace_ids": None}):
+        asyncio.run(backend.extract_from_urls({"urls": [SIGNED], "filename": "f.pdf", **extra}))
+
+    assert [e["replace_ids"] for e in extracted] == [["d1", "d2"], [], [], []]
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "d1",
+        '["d1"]',  # JSON text: this body is JSON already
+        {"ids": ["d1"]},
+        [1],
+        ["d1", None],
+        ["d1", ""],
+        ["  "],
+        [f"d{i}" for i in range(51)],
+    ],
+)
+def test_extract_from_urls_rejects_malformed_ids_before_downloading(monkeypatch, value) -> None:
+    """A malformed replace_ids is a 400, checked before any part is fetched."""
+    calls = _fake_blob_downloads(monkeypatch)
+
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(
+            backend.extract_from_urls({"urls": [SIGNED], "filename": "f.pdf", "replace_ids": value})
+        )
+
+    assert exc.value.status_code == 400
+    assert exc.value.detail == "Invalid replace_ids."
+    assert calls == []

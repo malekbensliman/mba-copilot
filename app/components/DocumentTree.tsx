@@ -13,17 +13,20 @@ import {
   X,
 } from 'lucide-react';
 import { useMemo, useRef, useState, type DragEvent } from 'react';
+import { isImeComposing } from '@/lib/keyboard';
 import {
   baseName,
-  folderNameError,
-  joinPath,
+  canMoveFolderInto,
+  foldersAfterMove,
   parentOf,
   planMoveDocument,
   planMoveFolder,
+  planNewFolder,
   planRenameFolder,
   rebaseFolderPaths,
   removeFolderPaths,
   type DocMove,
+  type MoveOutcome,
   type MovePlan,
 } from '@/lib/tree-moves';
 import type { Document } from '../types';
@@ -32,12 +35,14 @@ interface DocumentTreeProps {
   documents: Document[];
   selectedIds: string[];
   onSelectionChange: (ids: string[]) => void;
-  onDelete: (id: string) => void;
-  /** Folders the student created that hold no documents yet (kept in this browser). */
+  /** Deletes a document; resolves once that's done. */
+  onDelete: (id: string) => Promise<void>;
+  /** Empty folders kept in this browser: made with "New folder", or emptied by a move. */
   folders: string[];
-  onFoldersChange: (paths: string[]) => void;
-  /** Saves path changes; resolves to an error message, or null once they're saved. */
-  onMove: (moves: DocMove[]) => Promise<string | null>;
+  /** Changes that list; `update` gets the latest one, even after an await. */
+  onFoldersChange: (update: (folders: string[]) => string[]) => void;
+  /** Saves path changes; resolves to the moves that were saved, and a message unless all were. */
+  onMove: (moves: DocMove[]) => Promise<MoveOutcome>;
 }
 
 interface TreeNode {
@@ -138,6 +143,7 @@ function NameInput({
       value={value}
       onChange={(e) => setValue(e.target.value)}
       onKeyDown={(e) => {
+        if (isImeComposing(e.nativeEvent)) return; // the key picks or drops an IME word
         if (e.key === 'Enter') {
           e.preventDefault();
           onSubmit(value);
@@ -172,23 +178,11 @@ export default function DocumentTree({
   const [dragged, setDragged] = useState<Dragged | null>(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  // The change in progress ("Moving…", "Deleting…"): while one runs, no other may start.
+  const [working, setWorking] = useState<string | null>(null);
+  const busy = working !== null;
 
   const tree = useMemo(() => buildTree(documents, folders), [documents, folders]);
-
-  const folderPaths = useMemo(() => {
-    const paths = new Set<string>();
-    const walk = (node: TreeNode) => {
-      for (const child of node.children) {
-        if (child.type === 'folder') {
-          paths.add(child.path);
-          walk(child);
-        }
-      }
-    };
-    walk(tree);
-    return paths;
-  }, [tree]);
 
   const expand = (path: string) => {
     if (path) setExpandedFolders((prev) => new Set(prev).add(path));
@@ -226,29 +220,31 @@ export default function DocumentTree({
     }
   };
 
-  /** Run a plan: show why it's refused, or save its moves, then call `after`. */
-  const run = async (plan: MovePlan, after?: () => void) => {
+  /**
+   * Run a plan: show why it's refused, or save its moves. Unless none could be saved, keep
+   * the empty folders and the open folders in step with what moved. `from` is the old path
+   * of a folder that moved or was renamed as a whole (the plan's `folder` is its new one).
+   */
+  const run = async (plan: MovePlan, from?: string) => {
     if ('error' in plan) {
       setError(plan.error);
       return;
     }
     setError(null);
+    let saved = plan.moves;
     if (plan.moves.length > 0) {
-      setBusy(true);
-      const problem = await onMove(plan.moves);
-      setBusy(false);
-      if (problem) {
-        setError(problem);
-        return;
-      }
+      setWorking('Moving…');
+      const outcome = await onMove(plan.moves).finally(() => setWorking(null));
+      setError(outcome.error);
+      saved = outcome.saved;
+      if (saved.length === 0) return; // nothing moved, so no folder changed
     }
-    after?.();
-  };
-
-  /** Keep the empty folders and the open folders in step with a renamed or moved folder. */
-  const followFolder = (from: string, to: string) => {
-    onFoldersChange(rebaseFolderPaths(folders, from, to));
-    setExpandedFolders((prev) => new Set(rebaseFolderPaths([...prev], from, to)));
+    const folder = from === undefined ? undefined : { from, to: plan.folder };
+    onFoldersChange((latest) => foldersAfterMove(latest, documents, saved, folder));
+    if (folder) {
+      setExpandedFolders((prev) => new Set(rebaseFolderPaths([...prev], folder.from, folder.to)));
+    }
+    expand(folder ? parentOf(folder.to) : plan.folder);
   };
 
   const startCreate = (parent: string) => {
@@ -259,35 +255,30 @@ export default function DocumentTree({
 
   const submitName = (value: string) => {
     if (!editing) return;
-    const problem = folderNameError(value);
-    if (problem) {
-      setError(problem);
-      return;
-    }
-    const name = value.trim();
     if (editing.mode === 'create') {
-      const path = joinPath(editing.parent, name);
-      if (folderPaths.has(path)) {
-        setError('A folder with that name is already there.');
+      const plan = planNewFolder(documents, folders, editing.parent, value);
+      if ('error' in plan) {
+        setError(plan.error);
         return;
       }
-      onFoldersChange([...folders, path]);
+      onFoldersChange((latest) => (latest.includes(plan.folder) ? latest : [...latest, plan.folder]));
+      expand(parentOf(plan.folder)); // its cleaned parent, should that differ from the one shown
       setEditing(null);
       setError(null);
       return;
     }
     const from = editing.path;
-    const to = joinPath(parentOf(from), name);
-    const plan = planRenameFolder(documents, from, name, folders);
+    const plan = planRenameFolder(documents, from, value, folders);
     if ('error' in plan) {
       setError(plan.error); // keep the input open, so the name can be fixed
       return;
     }
     setEditing(null);
-    if (to !== from) void run(plan, () => followFolder(from, to));
+    if (plan.folder !== from) void run(plan, from);
   };
 
   const deleteFolder = async (node: TreeNode) => {
+    if (busy) return;
     const docCount = node.documentIds.length;
     if (
       docCount > 0 &&
@@ -297,9 +288,13 @@ export default function DocumentTree({
     ) {
       return;
     }
-    // Delete all documents in this folder in parallel
-    await Promise.all(node.documentIds.map((id) => onDelete(id)));
-    onFoldersChange(removeFolderPaths(folders, node.path));
+    setError(null);
+    if (docCount > 0) {
+      setWorking('Deleting…');
+      await Promise.all(node.documentIds.map((id) => onDelete(id))).finally(() => setWorking(null));
+    }
+    // From the latest list, not the one read before the await.
+    onFoldersChange((latest) => removeFolderPaths(latest, node.path));
   };
 
   const startDrag = (event: DragEvent<HTMLDivElement>, item: Dragged) => {
@@ -325,16 +320,36 @@ export default function DocumentTree({
     setDropTarget(null);
   };
 
+  /** True when what's being dragged may go into `folderPath`: a folder can't go into itself. */
+  const canDrop = (folderPath: string): boolean => {
+    const item = draggedRef.current;
+    return item !== null && (item.kind === 'document' || canMoveFolderInto(item.path, folderPath));
+  };
+
   // Accepting dragenter as well as dragover is what lets Safari drop here.
-  const dragEnter = (event: DragEvent<HTMLDivElement>) => {
-    if (draggedRef.current) event.preventDefault();
+  const dragEnter = (event: DragEvent<HTMLDivElement>, folderPath: string) => {
+    if (canDrop(folderPath)) event.preventDefault();
   };
 
   const dragOver = (event: DragEvent<HTMLDivElement>, folderPath: string) => {
     if (!draggedRef.current) return;
+    if (!canDrop(folderPath)) {
+      // A no-drop cursor. Not cancelling the event refuses the drop, and 'none' still
+      // refuses it after the upload area's page-wide handler (react-dropzone) cancels it.
+      event.dataTransfer.dropEffect = 'none';
+      return;
+    }
     event.preventDefault(); // allow the drop
     event.dataTransfer.dropEffect = 'move';
     if (dropTarget !== folderPath) setDropTarget(folderPath);
+  };
+
+  // The highlight goes when the pointer leaves the row itself, not when it crosses into
+  // one of the row's own children.
+  const dragLeave = (event: DragEvent<HTMLDivElement>, folderPath: string) => {
+    const { relatedTarget } = event;
+    if (relatedTarget instanceof Node && event.currentTarget.contains(relatedTarget)) return;
+    setDropTarget((current) => (current === folderPath ? null : current));
   };
 
   const drop = (event: DragEvent<HTMLDivElement>, folderPath: string) => {
@@ -343,15 +358,12 @@ export default function DocumentTree({
     endDrag();
     if (!item) return;
     if (item.kind === 'document') {
-      void run(planMoveDocument(documents, item.id, folderPath), () => expand(folderPath));
+      void run(planMoveDocument(documents, item.id, folderPath));
       return;
     }
-    const to = joinPath(folderPath, baseName(item.path));
-    if (to === item.path) return; // dropped where it already is
-    void run(planMoveFolder(documents, item.path, folderPath, folders), () => {
-      followFolder(item.path, to);
-      expand(folderPath);
-    });
+    // Dropped where it already is, or into itself (the cursor said no drop): nothing to do.
+    if (folderPath === parentOf(item.path) || !canMoveFolderInto(item.path, folderPath)) return;
+    void run(planMoveFolder(documents, item.path, folderPath, folders), item.path);
   };
 
   const createRow = (parent: string, depth: number) => (
@@ -374,7 +386,7 @@ export default function DocumentTree({
 
       return (
         <div
-          key={`file:${node.path}`}
+          key={`file:${doc.id}`}
           draggable={!busy}
           onDragStart={(e) => startDrag(e, { kind: 'document', id: doc.id })}
           onDragEnd={endDrag}
@@ -409,6 +421,7 @@ export default function DocumentTree({
           </div>
           <button
             onClick={() => onDelete(doc.id)}
+            disabled={busy}
             className="opacity-0 group-hover:opacity-100 p-1.5 hover:bg-red-50 rounded transition-all"
             title="Delete document"
           >
@@ -433,8 +446,9 @@ export default function DocumentTree({
             draggable={!busy && !isRenaming}
             onDragStart={(e) => startDrag(e, { kind: 'folder', path: node.path })}
             onDragEnd={endDrag}
-            onDragEnter={dragEnter}
+            onDragEnter={(e) => dragEnter(e, node.path)}
             onDragOver={(e) => dragOver(e, node.path)}
+            onDragLeave={(e) => dragLeave(e, node.path)}
             onDrop={(e) => drop(e, node.path)}
             className={`flex items-center gap-2 px-3 py-2.5 cursor-pointer group transition-colors ${
               isDropTarget ? 'bg-columbia-100 ring-2 ring-inset ring-columbia-400' : 'bg-white hover:bg-columbia-50'
@@ -538,15 +552,19 @@ export default function DocumentTree({
   const isEmpty = documents.length === 0 && folders.length === 0;
 
   // The artificial "My Documents" root isn't shown: its children are the top level.
+  // overflow-clip, unlike overflow-hidden, still rounds the corners without becoming the
+  // header's scroll container, so the sticky header pins to the sidebar's scrolling.
   return (
-    <div className="border-2 border-slate-300 rounded-lg overflow-hidden shadow-sm">
-      {/* The header doubles as the "top level" drop target while dragging. It keeps one
-          height either way, so nothing shifts under the cursor. */}
+    <div className="border-2 border-slate-300 rounded-lg overflow-clip shadow-sm">
+      {/* The header doubles as the "top level" drop target while dragging, and stays in
+          view while the tree scrolls. It keeps one height either way, so nothing shifts
+          under the cursor. */}
       <div
-        onDragEnter={dragEnter}
+        onDragEnter={(e) => dragEnter(e, TOP_LEVEL)}
         onDragOver={(e) => dragOver(e, TOP_LEVEL)}
+        onDragLeave={(e) => dragLeave(e, TOP_LEVEL)}
         onDrop={(e) => drop(e, TOP_LEVEL)}
-        className={`flex items-center justify-between gap-2 h-9 px-3 border-b ${
+        className={`sticky top-0 z-10 flex items-center justify-between gap-2 h-9 px-3 border-b ${
           dragged
             ? dropTarget === TOP_LEVEL
               ? 'bg-columbia-100 border-columbia-400 text-columbia-800'
@@ -590,7 +608,7 @@ export default function DocumentTree({
           No documents yet. Upload some to get started!
         </p>
       )}
-      {busy && <p className="px-3 py-1.5 text-xs text-slate-500 border-t border-slate-100">Moving…</p>}
+      {working && <p className="px-3 py-1.5 text-xs text-slate-500 border-t border-slate-100">{working}</p>}
     </div>
   );
 }

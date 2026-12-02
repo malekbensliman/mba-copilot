@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/auth';
 import { backendBase, backendHeaders } from '@/lib/backend';
 import { BLOB_UPLOAD_ERROR_MESSAGE, blobPathnameFromUrl, PART_LINK_TTL_MS } from '@/lib/blob';
+import { isIdList } from '@/lib/uploads';
 
 export const runtime = 'nodejs';
 export const maxDuration = 300;
@@ -14,8 +15,11 @@ export const maxDuration = 300;
  * size requirement), avoiding the 5MB-per-part minimum of S3 multipart.
  *
  * Client flow:
- * 1. POST ?action=part      FormData(chunk, partNumber) → { url, partNumber }
- * 2. POST ?action=extract    { parts, filename }         → parsed chunks
+ * 1. POST ?action=part      FormData(chunk, partNumber)          → { url, partNumber }
+ * 2. POST ?action=extract    { parts, filename, replace_ids? }    → parsed chunks
+ *
+ * `replace_ids` lists the documents the upload replaces (the browser's documents at the
+ * same path); the backend deletes exactly those once the file is read.
  *
  * The extract step hands the Python backend short-lived signed links to the parts,
  * which it downloads, concatenates, and parses into chunks (no embedding) — no
@@ -77,13 +81,17 @@ async function handlePart(request: NextRequest) {
 }
 
 async function handleExtract(request: NextRequest) {
-  const { parts, filename } = await request.json() as {
+  const { parts, filename, replace_ids } = await request.json() as {
     parts: Array<{ url: string; partNumber: number }>;
     filename: string;
+    replace_ids?: unknown;
   };
 
   if (!parts?.length || !filename) {
     return NextResponse.json({ error: 'Missing parts or filename' }, { status: 400 });
+  }
+  if (replace_ids !== undefined && !isIdList(replace_ids)) {
+    return NextResponse.json({ error: 'Invalid replace_ids' }, { status: 400 });
   }
 
   // Sort parts by partNumber, extract URLs in order
@@ -130,7 +138,7 @@ async function handleExtract(request: NextRequest) {
     const response = await fetch(`${backendUrl}/backend/extract-from-urls`, {
       method: 'POST',
       headers: backendHeaders(),
-      body: JSON.stringify({ urls, filename }),
+      body: JSON.stringify({ urls, filename, replace_ids }),
       signal: controller.signal,
     }).finally(() => clearTimeout(timeoutId));
 

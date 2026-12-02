@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+import threading
+import time
 from types import SimpleNamespace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from unittest import mock
 
 import pytest
@@ -12,20 +14,59 @@ from fastapi import HTTPException
 
 from serverless.backend import index as backend
 
+if TYPE_CHECKING:
+    from collections.abc import Collection
+
 
 class FakeUpdateIndex:
     """Stand-in for a Pinecone index that records metadata updates by filter."""
 
-    def __init__(self, matched: dict[str, int]) -> None:
-        """Map each document ID to how many records an update for it matches."""
+    def __init__(
+        self,
+        matched: dict[str, int],
+        *,
+        failing: Collection[str] = (),
+        delays: dict[str, float] | None = None,
+    ) -> None:
+        """Map each document ID to how many records an update for it matches.
+
+        An update for a ``failing`` ID raises; ``delays`` makes some updates take a while.
+        """
         self.matched = matched
+        self.failing = set(failing)
+        self.delays = delays or {}
         self.update_calls: list[dict[str, Any]] = []
 
     def update(self, **kwargs: Any) -> SimpleNamespace:
         """Record the call and report the configured match count, like the client."""
         self.update_calls.append(kwargs)
         document_id = kwargs["filter"]["document_id"]["$eq"]
+        time.sleep(self.delays.get(document_id, 0.0))
+        if document_id in self.failing:
+            raise RuntimeError(f"internals of {document_id}")
         return SimpleNamespace(matched_records=self.matched.get(document_id, 0))
+
+
+class OverlapProbe:
+    """Stand-in index whose updates take a moment, recording how many overlap, and where."""
+
+    def __init__(self) -> None:
+        """Start with no updates seen."""
+        self._lock = threading.Lock()
+        self.active = 0
+        self.peak = 0
+        self.threads: set[int] = set()
+
+    def update(self, **kwargs: Any) -> SimpleNamespace:
+        """Count this update as running for a moment, then report one matched record."""
+        with self._lock:
+            self.active += 1
+            self.peak = max(self.peak, self.active)
+            self.threads.add(threading.get_ident())
+        time.sleep(0.1)
+        with self._lock:
+            self.active -= 1
+        return SimpleNamespace(matched_records=1)
 
 
 def _moves(*pairs: tuple[str, str]) -> Any:
@@ -60,7 +101,7 @@ def test_move_documents_reports_moved_and_not_found():
             backend.move_documents(_moves(("doc_1", "A/x.pdf"), ("doc_gone", "A/y.pdf")))
         )
 
-    assert result == {"moved": ["doc_1"], "not_found": ["doc_gone"]}
+    assert result == {"moved": ["doc_1"], "not_found": ["doc_gone"], "failed": []}
 
 
 @pytest.mark.parametrize(
@@ -79,19 +120,62 @@ def test_move_documents_rejects_bad_paths_before_writing(bad):
     assert fake.update_calls == []
 
 
-def test_move_documents_failure_returns_clean_error():
-    """A Pinecone failure becomes a clean 500, never the internal error text."""
+def test_a_failed_move_is_reported_without_stopping_the_others(caplog):
+    """Each document moves on its own: one whose update raises is listed as failed.
 
-    class BrokenIndex:
-        def update(self, **kwargs: Any) -> None:
-            raise RuntimeError("internals")
+    The earlier documents finish last, yet every list keeps the order of the request, and
+    the error is logged, never sent.
+    """
+    fake = FakeUpdateIndex(
+        {"doc_1": 3, "doc_2": 5, "doc_4": 2},
+        failing={"doc_bad", "doc_worse"},
+        delays={"doc_1": 0.15, "doc_bad": 0.12, "doc_gone": 0.09, "doc_2": 0.06},
+    )
+    order = ["doc_1", "doc_bad", "doc_gone", "doc_2", "doc_worse", "doc_4", "doc_gone_too"]
 
-    with mock.patch.object(backend, "get_pinecone_index", return_value=BrokenIndex()):
-        with pytest.raises(HTTPException) as exc:
-            asyncio.run(backend.move_documents(_moves(("doc_1", "A/x.pdf"))))
+    with mock.patch.object(backend, "get_pinecone_index", return_value=fake):
+        result = asyncio.run(
+            backend.move_documents(_moves(*((doc, f"New/{doc}.pdf") for doc in order)))
+        )
 
-    assert exc.value.status_code == 500
-    assert exc.value.detail == "Failed to move documents."
+    assert result == {
+        "moved": ["doc_1", "doc_2", "doc_4"],
+        "not_found": ["doc_gone", "doc_gone_too"],
+        "failed": ["doc_bad", "doc_worse"],
+    }
+    assert len(fake.update_calls) == len(order)
+    assert "internals" not in str(result)
+    logged = {str(r.exc_info[1]) for r in caplog.records if r.levelname == "ERROR" and r.exc_info}
+    assert logged == {"internals of doc_bad", "internals of doc_worse"}
+
+
+def _numbered_moves(count: int) -> Any:
+    """A MoveRequest moving doc_0 … doc_<count - 1> into folder A."""
+    return _moves(*((f"doc_{i}", f"A/{i}.pdf") for i in range(count)))
+
+
+def test_moves_run_in_worker_threads_off_the_event_loop():
+    """Pinecone's client blocks, so moves run in worker threads, several at once."""
+    probe = OverlapProbe()
+
+    with mock.patch.object(backend, "get_pinecone_index", return_value=probe):
+        result = asyncio.run(backend.move_documents(_numbered_moves(6)))
+
+    assert result["moved"] == [f"doc_{i}" for i in range(6)]
+    # asyncio.run drives the event loop in this thread.
+    assert threading.get_ident() not in probe.threads
+    assert probe.peak > 1
+
+
+def test_moves_run_a_few_at_a_time(monkeypatch):
+    """No more than MOVE_CONCURRENCY updates run at once."""
+    monkeypatch.setattr(backend.config, "MOVE_CONCURRENCY", 2)
+    probe = OverlapProbe()
+
+    with mock.patch.object(backend, "get_pinecone_index", return_value=probe):
+        asyncio.run(backend.move_documents(_numbered_moves(6)))
+
+    assert probe.peak == 2
 
 
 def test_chat_with_no_documents_selected_skips_retrieval():
