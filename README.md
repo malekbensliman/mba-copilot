@@ -24,9 +24,11 @@ You'll create a few free accounts and get your keys in your browser. Then the ag
 
 ### Step 1: Create your accounts (10 minutes)
 
+Start with GitHub: Vercel and Pinecone let you sign up with your GitHub account, so you skip their sign-up forms and have no new password to remember.
+
 1. **GitHub:** create a free account at <a href="https://github.com/signup" target="_blank">github.com</a> if you don't have one.
 2. **Vercel** (hosts your site): sign up at <a href="https://vercel.com/signup" target="_blank">vercel.com</a> on the free **Hobby** plan, with **Continue with GitHub**.
-3. **Pinecone** (stores your documents' text): create a free account at <a href="https://app.pinecone.io" target="_blank">app.pinecone.io</a>. You can "Skip" the optional account questions.
+3. **Pinecone** (stores your documents' text): sign up at <a href="https://app.pinecone.io" target="_blank">app.pinecone.io</a> with your GitHub account too. You can "Skip" the optional account questions. As soon as your account is ready, Pinecone shows you an API key, and only this once: copy it and save it somewhere private, such as your password manager. That's your Pinecone key for Step 5.
 
 ### Step 2: Fork the repo
 
@@ -34,16 +36,18 @@ Go to the [MBA Copilot repository](https://github.com/malekbensliman/mba-copilot
 
 ### Step 3: Get your keys (5 minutes)
 
-Keep these pages open: you'll need the keys in Step 5.
+You'll paste two keys into the key page in Step 5. OpenAI and Pinecone show a new key only once, so save each one somewhere private as soon as you copy it, such as your password manager. If you lose one, make a new one.
 
 **Important:** your keys never go into your agent's chat. During setup, a page on your own computer opens for them, and it's the only place you type them. If you paste a key into the chat by mistake, create a new key on that site, delete the old one, and enter the new one in the key page.
 
 **Your AI key.** You have two options:
 
 - **Option A — Columbia Business School's endpoint (recommended for students):** get your key at <a href="https://cbsai.business.columbia.edu" target="_blank">cbsai.business.columbia.edu</a>.
-- **Option B — your own OpenAI account:** go to <a href="https://platform.openai.com/api-keys" target="_blank">platform.openai.com</a>, sign in, and click **Create new secret key**. You'll be charged based on usage (~$1–5/semester).
+- **Option B — your own OpenAI account:** go to <a href="https://platform.openai.com/api-keys" target="_blank">platform.openai.com</a>, sign in, click **Create new secret key**, then copy the key and save it. You'll be charged based on usage (~$1–5/semester).
 
-**Your Pinecone key.** In <a href="https://app.pinecone.io" target="_blank">Pinecone</a>, copy your default API key, or create one under **API Keys → + API Key**.
+A Claude (Anthropic) API key won't work: besides writing answers, your copilot uses its AI key to search your documents, with a kind of model Anthropic doesn't offer.
+
+**Your Pinecone key.** The one you saved in Step 1. Didn't save it? Pinecone can't show it again, so make a new one: in <a href="https://app.pinecone.io" target="_blank">Pinecone</a>, click **API keys**, then **+ API key**. Type a name (for example *mba-copilot*), click **Create key**, then copy the key it shows and save it.
 
 ### Step 4: Copy your fork to your computer
 
@@ -124,8 +128,9 @@ Before your agent runs a command, its panel asks your permission. During setup t
 - **What your agent does:** checks every part of your setup and gives you your site's address (it ends in `.vercel.app`).
 - **What you do:**
   1. Open that address in your browser, type your site's password and click **Sign In**.
-  2. Drag a short PDF from one of your courses onto the **Drag & drop files** box in the sidebar (or click the box and pick the file), and wait until it finishes uploading. Pick a PDF whose text you can select: your copilot can't read scanned pages.
-  3. Type a question about it in the chat box and press **Enter**.
+  2. Pick a PDF of a few pages, such as your notes, a past assignment or an article. Any PDF works for this test, as long as it holds nothing private and has real text: open it and try to highlight a sentence. If you can't, it's a scanned image, which your copilot can't read.
+  3. Drag the PDF onto the **Drag & drop files** box in the sidebar (or click the box and pick the file), and wait until it finishes uploading.
+  4. Type a question that your PDF answers in the chat box and press **Enter**.
 - **What you check:** your copilot answers using your document, and lists it under **Sources Used**.
 
 If you stop halfway, open the **mba-copilot** folder in VS Code later (**File → Open Recent**) and type *Set up my MBA Copilot* again. Your agent picks up where you left off.

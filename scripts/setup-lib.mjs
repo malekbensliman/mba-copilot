@@ -15,8 +15,15 @@ export const BASE_URLS = {
 export const KEY_SOURCES = {
   cbs: 'https://cbsai.business.columbia.edu',
   openai: 'https://platform.openai.com/api-keys',
-  pinecone: 'https://app.pinecone.io (open your project, then "API Keys")',
+  pinecone: 'https://app.pinecone.io (API keys → + API key)',
 };
+
+/**
+ * Anthropic's keys start with this. The copilot can't use one: besides writing
+ * answers, its AI key makes the embeddings that search the documents, and
+ * Anthropic offers no embedding model.
+ */
+const CLAUDE_KEY_PREFIX = 'sk-ant-';
 
 export const INDEX_DIMENSION = 1024;
 export const INDEX_METRIC = 'cosine';
@@ -140,7 +147,11 @@ export function validateForm(form, saved, exampleText = '') {
     }
     return undefined;
   };
-  const aiError = keyError(form.aiKey ?? '', 'OPENAI_API_KEY', 'AI key');
+  const aiError =
+    keyError(form.aiKey ?? '', 'OPENAI_API_KEY', 'AI key') ??
+    ((form.aiKey ?? '').trim().startsWith(CLAUDE_KEY_PREFIX)
+      ? "That's a Claude (Anthropic) key. Your copilot needs a CBS or OpenAI key: it also uses its AI key to search your documents, with a model Anthropic doesn't offer."
+      : undefined);
   if (aiError) errors.aiKey = aiError;
   const pineconeError = keyError(form.pineconeKey ?? '', 'PINECONE_API_KEY', 'Pinecone key');
   if (pineconeError) errors.pineconeKey = pineconeError;
@@ -251,7 +262,7 @@ export async function ensureIndex(apiKey, name, options = {}) {
     return {
       ok: false,
       keyRefused: true,
-      problem: `Pinecone refused the key. Copy it again from ${KEY_SOURCES.pinecone}.`,
+      problem: `Pinecone refused the key. Paste it again from where you saved it, or make a new one at ${KEY_SOURCES.pinecone}.`,
     };
   }
   if (!listed.ok) {
@@ -310,7 +321,12 @@ export async function ensureIndex(apiKey, name, options = {}) {
  */
 export async function checkAiKey(baseUrl, apiKey, options = {}) {
   const doFetch = options.fetch ?? fetch;
-  const source = baseUrl === BASE_URLS.openai ? KEY_SOURCES.openai : KEY_SOURCES.cbs;
+  // OpenAI shows a key only once, so a refused OpenAI key comes from the
+  // student's saved copy or a new key; a CBS key can be copied again.
+  const again =
+    baseUrl === BASE_URLS.openai
+      ? `Paste it again from where you saved it, or make a new one at ${KEY_SOURCES.openai}`
+      : `Copy it again from ${KEY_SOURCES.cbs}`;
   let response;
   try {
     response = await doFetch(`${baseUrl.replace(/\/+$/, '')}/models`, {
@@ -327,7 +343,7 @@ export async function checkAiKey(baseUrl, apiKey, options = {}) {
   if (response.status === 401 || response.status === 403) {
     return {
       ok: false,
-      problem: `The AI service refused the key. Copy it again from ${source} and check you picked the right kind of key.`,
+      problem: `The AI service refused the key. ${again}, and check you picked the right kind of key.`,
     };
   }
   return { ok: false, problem: `The AI service answered HTTP ${response.status}. Try again in a minute.` };

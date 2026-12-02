@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { parseEnv } from 'node:util';
 import {
   BASE_URLS,
+  checkAiKey,
   classifySite,
   createIndexBody,
   ensureIndex,
@@ -112,6 +113,20 @@ test('validateForm rejects pasted whitespace, short passwords, quotes and unknow
   ]).aiKey, 'the example placeholder is not a key');
 });
 
+test('validateForm explains that a Claude (Anthropic) key will not work as the AI key', () => {
+  const saved = ['PINECONE_API_KEY', 'AUTH_PASSWORD'];
+  for (const provider of ['cbs', 'openai']) {
+    const { aiKey } = validateForm(
+      { provider, aiKey: 'sk-ant-api03-abcdefghijklmnop', pineconeKey: '', password: '' },
+      saved,
+    );
+    assert.match(aiKey ?? '', /Claude \(Anthropic\) key/);
+    assert.match(aiKey ?? '', /CBS or OpenAI key/);
+  }
+  const openaiKey = { provider: 'openai', aiKey: 'sk-proj-abcdefghijklmnop', pineconeKey: '', password: '' };
+  assert.deepEqual(validateForm(openaiKey, saved), {}, 'an OpenAI key is still accepted');
+});
+
 test('BASE_URLS map the two AI choices', () => {
   assert.equal(BASE_URLS.cbs, 'https://cbsai.business.columbia.edu/api/v1');
   assert.equal(BASE_URLS.openai, 'https://api.openai.com/v1');
@@ -208,6 +223,9 @@ test('ensureIndex reports a refused key and an index limit in plain words', asyn
   assert.equal(refused.ok, false);
   assert.equal(refused.keyRefused, true);
   assert.equal(refused.listed, undefined);
+  // Pinecone shows a key only once, so the fix can't be "copy it again from Pinecone".
+  assert.match(refused.problem, /from where you saved it, or make a new one/);
+  assert.match(refused.problem, /API keys → \+ API key/);
   const limit = await ensureIndex('pc', 'mba-copilot', {
     fetch: fakeFetch({
       'GET /indexes': { body: { indexes: [] } },
@@ -216,6 +234,21 @@ test('ensureIndex reports a refused key and an index limit in plain words', asyn
   });
   assert.equal(limit.ok, false);
   assert.match(limit.problem, /max serverless indexes reached/);
+});
+
+test('checkAiKey says where to get the key again when the AI service refuses it', async () => {
+  const refused = { status: 401, body: { error: { message: 'Invalid' } } };
+  const openai = await checkAiKey(BASE_URLS.openai, 'sk-bad-key', {
+    fetch: fakeFetch({ 'GET /v1/models': refused }).impl,
+  });
+  assert.equal(openai.ok, false);
+  // OpenAI shows a key only once too: the fix is the saved copy or a new key.
+  assert.match(openai.problem, /from where you saved it, or make a new one at https:\/\/platform\.openai\.com\/api-keys/);
+  const cbs = await checkAiKey(BASE_URLS.cbs, 'sk-bad-key', {
+    fetch: fakeFetch({ 'GET /api/v1/models': refused }).impl,
+  });
+  assert.equal(cbs.ok, false);
+  assert.match(cbs.problem, /Copy it again from https:\/\/cbsai\.business\.columbia\.edu/);
 });
 
 test('parseStoreAccess reads the access line of `vercel blob get-store`', () => {

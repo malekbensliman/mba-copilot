@@ -217,8 +217,8 @@ function page(nonce) {
       <label class="choice"><input type="radio" name="provider" value="openai" ${provider === 'openai' ? 'checked' : ''}> My own OpenAI key — get it at <a href="${KEY_SOURCES.openai}" target="_blank" rel="noopener">platform.openai.com/api-keys</a></label>
       <p class="error" id="provider-error" role="alert"></p>
     </fieldset>
-    ${field('aiKey', 'OPENAI_API_KEY', 'AI key', 'Copy it from the site you picked above.')}
-    ${field('pineconeKey', 'PINECONE_API_KEY', 'Pinecone key', 'At <a href="https://app.pinecone.io" target="_blank" rel="noopener">app.pinecone.io</a>, open your project, then <strong>API Keys</strong>, and copy a key.')}
+    ${field('aiKey', 'OPENAI_API_KEY', 'AI key', 'Copy it from the site you picked above, or from where you saved it.')}
+    ${field('pineconeKey', 'PINECONE_API_KEY', 'Pinecone key', 'The key Pinecone showed you when you signed up. Lost it? At <a href="https://app.pinecone.io" target="_blank" rel="noopener">app.pinecone.io</a>, click <strong>API keys</strong>, then <strong>+ API key</strong>, and copy the new key.')}
     ${field('password', 'AUTH_PASSWORD', 'Password for your site', 'You type this to sign in to your copilot, and you can share it with classmates. Use at least 8 characters, and don’t reuse a personal password.')}
     <button class="save" type="submit">Save and test my keys</button>
   </form>

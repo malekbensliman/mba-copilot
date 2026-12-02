@@ -119,12 +119,18 @@ Goal: a Vercel project built from the student's fork, linked to this folder.
 
 Goal: the student's keys saved on their computer and on Vercel, and their Pinecone index created.
 
-1. Tell the student what to have ready, each in its own browser tab:
+1. Tell the student what to have ready (README Step 3). OpenAI and Pinecone show a key only
+   once, so the student uses the copy they saved, or makes a new key:
    - **AI key.** Columbia students: sign in at https://cbsai.business.columbia.edu and copy
-     their key. Otherwise: https://platform.openai.com/api-keys → **Create new secret key**
-     (pay-as-you-go, about $1–5 a semester).
-   - **Pinecone key.** https://app.pinecone.io → sign up (free; they can skip the optional
-     questions) → **API Keys** → copy the default key, or click **+ API Key**.
+     their key. Otherwise: their saved OpenAI key, or a new one at
+     https://platform.openai.com/api-keys → **Create new secret key** (pay-as-you-go, about
+     $1–5 a semester). A Claude (Anthropic) API key won't work: besides writing answers, the
+     copilot uses its AI key to make the embeddings that search the documents, and Anthropic
+     offers no embedding model. The key page says so if they paste one.
+   - **Pinecone key.** The key Pinecone showed them when they signed up (README Step 1), if they
+     saved it. Otherwise a new one: https://app.pinecone.io → **API keys** → **+ API key** → a
+     name such as *mba-copilot* → **Create key** → copy it. No Pinecone account yet? They sign
+     up there (with GitHub, if they like) and save the key it shows them right away.
    - **A password for their site**, at least 8 characters. They'll share it with classmates, so
      not one they use anywhere else. Anyone with it can use their AI key's allowance and see and
      delete their documents, so they should share it only with people they'd trust with those.
@@ -174,8 +180,10 @@ for "continue".
 1. Run `npm run doctor`. Everything should pass. If not, follow its fix lines, then run it
    again.
 2. Give the student their site's address (from the deploy, or the doctor). Ask them to open it,
-   sign in with their password, upload a short course PDF whose text they can select, and ask a
-   question about it. The copilot reads text only, with no OCR: scanned pages, and charts or
+   sign in with their password, upload a PDF of a few pages, and ask a question that the PDF
+   answers. Any PDF works for this test (their notes, a past assignment, an article), as long as
+   it holds nothing private and has real text: if they can highlight a sentence in it, the
+   copilot can read it. The copilot reads text only, with no OCR: scanned pages, and charts or
    tables saved as pictures, give it nothing to work from.
 
 **Pause.** Ask: did your copilot answer from your document, and list it under **Sources Used**?
