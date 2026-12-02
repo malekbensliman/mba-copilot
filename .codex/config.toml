@@ -1,5 +1,10 @@
 # Codex settings for this project. Codex reads them once you trust this folder.
 # Medium reasoning keeps setup quick and cheap; the setup steps don't need more.
+# No model is pinned, on purpose. Codex's recommended default is its everyday "Sol"
+# model, the counterpart of the Sonnet pin in .claude/settings.json. A pinned version
+# would stop working when OpenAI retires it, or in a school workspace whose admin
+# hasn't turned it on. To pin one anyway, pick a model the VS Code extension offers
+# (OpenAI's docs suggest gpt-6.1-sol for configs shared with the extension).
 model_reasoning_effort = "medium"
 
 # Setup has to reach the internet (npm, Vercel, Pinecone, the AI endpoint), which
