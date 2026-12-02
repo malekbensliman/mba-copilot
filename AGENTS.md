@@ -7,7 +7,8 @@ Instructions for the coding agent (Claude Code, Codex) working in this repositor
 MBA Copilot is a personal AI study assistant: a student uploads course documents (PDF, Word,
 PowerPoint, text) and chats with them. Every student runs their own copy. They fork this repo on
 GitHub, put the fork on Vercel (a website host), and use their own keys: an AI key (Columbia's
-CBS AI endpoint, or OpenAI) and a Pinecone key (the database that stores their documents' text).
+CBS AI endpoint, or OpenAI; not Anthropic, which offers no embedding model) and a Pinecone key
+(the database that stores their documents' text).
 Built for Columbia Business School's "Generative AI for Business" course.
 
 ## Who you're helping
