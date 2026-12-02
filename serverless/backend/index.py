@@ -106,9 +106,11 @@ class Config:
     # Pinecone
     PINECONE_API_KEY = os.environ.get("PINECONE_API_KEY")
     PINECONE_INDEX = os.environ.get("PINECONE_INDEX", "mba-copilot")
-    # Max documents moved at once: each move is one blocking Pinecone update, run in a
-    # worker thread.
-    MOVE_CONCURRENCY = 8
+    # Moving a document is one update by metadata filter, which Pinecone limits to about
+    # 20 a second per namespace. At most 4 run at once (each a blocking call in a worker
+    # thread), and they start at least 0.1 s apart: at most about 10 a second.
+    MOVE_CONCURRENCY = 4
+    MOVE_START_INTERVAL = 0.1
 
     # RAG Settings (token-based)
     # Larger chunks to keep more context together
@@ -917,6 +919,35 @@ def _replace_ids_from_form(raw: str | None) -> list[str]:
     return _check_replace_ids(value)
 
 
+def _comparable_path(path: str) -> str:
+    """A path as the browser compares it: each ``/`` segment stripped, a backslash as ``-``."""
+    return "/".join(segment.strip().replace("\\", "-") for segment in path.split("/"))
+
+
+def _delete_replaced(replace_ids: Sequence[str], path: str) -> None:
+    """Delete the documents an upload to ``path`` replaces, if they are still there.
+
+    The browser chose ``replace_ids`` when the upload started, and parsing can take tens
+    of seconds: meanwhile the student, or a classmate on the shared site, can move one of
+    them elsewhere. So one listing, just before deleting, reads where they are now, and a
+    document is deleted only if it still exists at the upload's path. The others are kept,
+    and logged.
+    """
+    if not replace_ids:
+        return
+    stored_paths = {doc.get("id"): doc.get("filename") for doc in list_documents()}
+    upload_path = _comparable_path(path)
+    for document_id in replace_ids:
+        stored = stored_paths.get(document_id)
+        if document_id not in stored_paths:
+            logger.warning("Not replacing document %s: it no longer exists", document_id)
+        elif not isinstance(stored, str) or _comparable_path(stored) != upload_path:
+            logger.warning("Not replacing document %s: it has moved", document_id)
+        else:
+            print(f"Deleting replaced document: {document_id}")
+            delete_document(document_id)
+
+
 async def _extract_and_dedupe(
     file_obj: Any, display_filename: str, *, replace_ids: Sequence[str] = ()
 ) -> dict[str, Any]:
@@ -927,9 +958,10 @@ async def _extract_and_dedupe(
     files. Returns the chunk texts for the browser to embed in batches via
     ``/embed-batch``.
 
-    ``replace_ids`` are the documents the browser says this upload replaces: exactly those
-    are deleted, once the file has parsed into text. Nothing is matched by path, because
-    Pinecone applies moves asynchronously: a document moved a moment ago can still be
+    ``replace_ids`` are the documents the browser saw at this path when the upload
+    started. Once the file has parsed into text, each is deleted if it is still at the
+    path (``_delete_replaced``). Other documents listed at the path are never deleted:
+    Pinecone applies moves asynchronously, so right after a move a document can still be
     listed at its old path.
     """
     if not config.OPENAI_API_KEY:
@@ -947,9 +979,7 @@ async def _extract_and_dedupe(
     if not structured_chunks:
         raise HTTPException(status_code=400, detail="No content to process")
 
-    for document_id in replace_ids:
-        print(f"Deleting replaced document: {document_id}")
-        delete_document(document_id)
+    _delete_replaced(replace_ids, display_filename)
 
     return {
         "document_id": generate_document_id(),
@@ -1021,14 +1051,37 @@ async def remove_document(document_id: str) -> dict[str, bool]:
         raise HTTPException(status_code=500, detail="Couldn't delete the document.") from e
 
 
+class StartPacer:
+    """Spaces out starts: each begins at least ``interval`` seconds after the one before.
+
+    A burst of starts asked for at once is spread out, while one asked for after a quiet
+    spell goes straight away.
+    """
+
+    def __init__(self, interval: float, clock: Callable[[], float] = time.monotonic) -> None:
+        """Space starts ``interval`` seconds apart, timed by ``clock`` (in seconds)."""
+        self.interval = interval
+        self.clock = clock
+        self._next_start = float("-inf")
+
+    def reserve(self) -> float:
+        """Book the next start; return how many seconds to wait for it."""
+        now = self.clock()
+        start = max(now, self._next_start)
+        self._next_start = start + self.interval
+        return start - now
+
+
 @app.post("/documents/move")
 async def move_documents(request: MoveRequest) -> dict[str, list[str]]:
     """Move documents between folders by rewriting their paths.
 
     Every path is checked before anything is written, so a bad path changes nothing.
-    Then each document moves on its own, a few at a time in worker threads (Pinecone's
-    client blocks): one whose update matches no chunks is reported in ``not_found``, and
-    one whose update fails in ``failed``. Each list keeps the order of the request.
+    Then each document moves on its own, in worker threads (Pinecone's client blocks):
+    ``MOVE_CONCURRENCY`` at a time, starting ``MOVE_START_INTERVAL`` apart to stay under
+    Pinecone's rate limit. One whose update matches no chunks is reported in
+    ``not_found``, and one whose update fails in ``failed``. Each list keeps the order of
+    the request.
     """
     try:
         moves = [(move.document_id, clean_document_path(move.filename)) for move in request.moves]
@@ -1038,10 +1091,12 @@ async def move_documents(request: MoveRequest) -> dict[str, list[str]]:
     import asyncio
 
     semaphore = asyncio.Semaphore(config.MOVE_CONCURRENCY)
+    pacer = StartPacer(config.MOVE_START_INTERVAL)
 
     async def move_one(document_id: str, filename: str) -> str:
-        """Move one document; return the list it belongs in."""
+        """Move one document when its turn comes; return the list it belongs in."""
         async with semaphore:
+            await asyncio.sleep(pacer.reserve())
             try:
                 matched = await asyncio.to_thread(move_document, document_id, filename)
             except Exception:

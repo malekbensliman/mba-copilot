@@ -1,6 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { isIdList, replaceIdsFor, uploadPath, withUploadedDocument } from './uploads.ts';
+import {
+  embedOrDiscard,
+  isIdList,
+  replaceIdsFor,
+  uploadPath,
+  withUploadedDocument,
+} from './uploads.ts';
 
 test('an upload is stored at its folder path, cleaned like every other path', () => {
   assert.equal(uploadPath('Week 1/Case.pdf', 'Case.pdf'), 'Week 1/Case.pdf');
@@ -35,8 +41,32 @@ test('a document that just moved away is not replaced', () => {
   assert.deepEqual(replaceIdsFor(moved, 'Week 1/Case.pdf'), []);
 });
 
-test('a document stored before paths were cleaned is replaced by its re-upload', () => {
+test('an upload replaces the document at exactly its path, not a look-alike', () => {
+  const lookAlikes = [
+    { id: 'a', filename: 'Week 1/a.pdf' },
+    { id: 'u', filename: 'Week 1 /a.pdf' },
+    { id: 'q', filename: 'Q1-Q2.pdf' },
+    { id: 'r', filename: 'Q1\\Q2.pdf' },
+  ];
+  assert.deepEqual(replaceIdsFor(lookAlikes, 'Week 1/a.pdf'), ['a']);
+  assert.deepEqual(replaceIdsFor(lookAlikes, 'Q1-Q2.pdf'), ['q']);
+});
+
+test('with none at exactly its path, an upload replaces a lone old uncleaned copy', () => {
   assert.deepEqual(replaceIdsFor([{ id: 'u', filename: 'Week 3 /Case.pdf' }], 'Week 3/Case.pdf'), ['u']);
+  assert.deepEqual(replaceIdsFor([{ id: 'r', filename: 'Q1\\Q2.pdf' }], 'Q1-Q2.pdf'), ['r']);
+  // Copies at that one old path go together, like copies at the exact path.
+  const copies = [
+    { id: 'u', filename: 'Week 3 /Case.pdf' },
+    { id: 'v', filename: 'Week 3 /Case.pdf' },
+  ];
+  assert.deepEqual(replaceIdsFor(copies, 'Week 3/Case.pdf'), ['u', 'v']);
+  // Different old paths that look alike: there's no telling which one the upload replaces.
+  const ambiguous = [
+    { id: 'u', filename: 'Week 3 /Case.pdf' },
+    { id: 'w', filename: ' Week 3/Case.pdf' },
+  ];
+  assert.deepEqual(replaceIdsFor(ambiguous, 'Week 3/Case.pdf'), []);
 });
 
 test('after an upload the list drops the documents it replaced and shows the new one', () => {
@@ -60,4 +90,38 @@ test('replace_ids must be a list of document IDs', () => {
   for (const bad of [undefined, null, 'a', [1], [''], [' '], [null], { 0: 'a' }]) {
     assert.equal(isIdList(bad), false, JSON.stringify(bad));
   }
+});
+
+const rateLimited = async () => {
+  throw new Error('Rate limit reached');
+};
+
+test('an upload that is indexed in full is kept', async () => {
+  let discarded = 0;
+  await embedOrDiscard(async () => {}, async () => {
+    discarded++;
+  });
+  assert.equal(discarded, 0);
+});
+
+test('an upload whose indexing fails partway is discarded, and its own error shows', async () => {
+  let discarded = 0;
+  await assert.rejects(
+    embedOrDiscard(rateLimited, async () => {
+      discarded++;
+    }),
+    { message: 'Rate limit reached' },
+  );
+  assert.equal(discarded, 1);
+});
+
+test('a clean-up that fails is ignored: the indexing error still shows', async () => {
+  const offline = async () => {
+    throw new Error('Failed to fetch');
+  };
+  await assert.rejects(embedOrDiscard(rateLimited, offline), { message: 'Rate limit reached' });
+  const throwsAtOnce = () => {
+    throw new Error('Failed to fetch');
+  };
+  await assert.rejects(embedOrDiscard(rateLimited, throwsAtOnce), { message: 'Rate limit reached' });
 });

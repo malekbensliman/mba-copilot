@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import threading
 import time
+from itertools import pairwise
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 from unittest import mock
@@ -74,6 +75,23 @@ def _moves(*pairs: tuple[str, str]) -> Any:
     return backend.MoveRequest(
         moves=[backend.DocumentMove(document_id=doc, filename=name) for doc, name in pairs]
     )
+
+
+@pytest.fixture(autouse=True)
+def planned_starts(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """When each paced move was due to start: asyncio.sleep notes it instead of waiting.
+
+    So no test here really waits for a move's turn.
+    """
+    starts: list[float] = []
+
+    async def note_start(delay: float, result: Any = None) -> Any:
+        """Stand-in for asyncio.sleep: note when the wait would end, and don't wait."""
+        starts.append(time.monotonic() + delay)
+        return result
+
+    monkeypatch.setattr(asyncio, "sleep", note_start)
+    return starts
 
 
 def test_move_document_renames_every_chunk_by_document_filter():
@@ -167,15 +185,44 @@ def test_moves_run_in_worker_threads_off_the_event_loop():
     assert probe.peak > 1
 
 
-def test_moves_run_a_few_at_a_time(monkeypatch):
-    """No more than MOVE_CONCURRENCY updates run at once."""
-    monkeypatch.setattr(backend.config, "MOVE_CONCURRENCY", 2)
+def test_moves_run_at_most_four_at_a_time():
+    """No more than four updates run at once."""
     probe = OverlapProbe()
 
     with mock.patch.object(backend, "get_pinecone_index", return_value=probe):
-        asyncio.run(backend.move_documents(_numbered_moves(6)))
+        asyncio.run(backend.move_documents(_numbered_moves(8)))
 
-    assert probe.peak == 2
+    assert probe.peak == 4
+
+
+def test_moves_start_at_most_ten_a_second(planned_starts):
+    """Pinecone takes about 20 updates by metadata a second, so moves start 0.1 s apart.
+
+    Results still come back in the order of the request.
+    """
+    fake = FakeUpdateIndex({f"doc_{i}": 1 for i in range(12)})
+
+    with mock.patch.object(backend, "get_pinecone_index", return_value=fake):
+        result = asyncio.run(backend.move_documents(_numbered_moves(12)))
+
+    assert len(planned_starts) == 12
+    gaps = [later - earlier for earlier, later in pairwise(planned_starts)]
+    assert gaps == pytest.approx([0.1] * 11, abs=0.02)
+    assert result["moved"] == [f"doc_{i}" for i in range(12)]
+
+
+def test_start_pacer_spaces_out_starts():
+    """Starts asked for at once are spread out; one after a quiet spell goes straight away."""
+    clock = SimpleNamespace(now=0.0)
+    pacer = backend.StartPacer(0.1, clock=lambda: clock.now)
+
+    waits = [pacer.reserve() for _ in range(4)]  # four at once start at 0, 0.1, 0.2, 0.3
+    clock.now = 0.25  # the next goes 0.1 s after the fourth
+    waits.append(pacer.reserve())
+    clock.now = 10.0  # long after the last start
+    waits += [pacer.reserve(), pacer.reserve()]
+
+    assert waits == pytest.approx([0.0, 0.1, 0.2, 0.3, 0.15, 0.0, 0.1])
 
 
 def test_chat_with_no_documents_selected_skips_retrieval():

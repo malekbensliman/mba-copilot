@@ -18,39 +18,62 @@ from serverless.backend import index as backend
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
-# The path every test uploads to. Pinecone applies moves asynchronously, so a document
-# moved away from it a moment ago can still be listed there.
+# The path every test uploads to.
 PATH = "Week 1/report.pdf"
-MOVED_AWAY = {"id": "moved_doc", "filename": PATH}
 
 EXTRACT_KEYS = {"document_id", "filename", "uploaded_at", "total_chunks", "chunks"}
 
 
+def _at(path: str, *ids: str) -> list[dict[str, Any]]:
+    """Listed documents with these IDs, all stored at ``path``."""
+    return [{"id": document_id, "filename": path} for document_id in ids]
+
+
 @pytest.fixture
 def ingest(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
-    """Parse every upload into two chunks; record parses, listings and deletions."""
+    """Parse every upload into two chunks; record parses, listings and deletions, in order.
+
+    The listing shows ``documents``: by default d1 and d2, both still at PATH.
+    """
     monkeypatch.setattr(backend.config, "OPENAI_API_KEY", "sk-test")
     monkeypatch.setattr(backend.config, "PINECONE_API_KEY", "pc-test")
-    record = SimpleNamespace(parsed=0, listed=0, deleted=[])
+    record = SimpleNamespace(
+        parsed=0, listed=0, deleted=[], events=[], documents=_at(PATH, "d1", "d2")
+    )
 
     def parse(_file: Any) -> list[dict[str, Any]]:
         """Stand-in for extract_structured_chunks: two chunks, whatever the file."""
         record.parsed += 1
+        record.events.append("parse")
         return [{"text": "a", "chunk_index": 0}, {"text": "b", "chunk_index": 1}]
 
     def list_documents() -> list[dict[str, Any]]:
-        """Stand-in listing that still shows a moved document at its old path."""
+        """Stand-in listing of the documents as they are now."""
         record.listed += 1
-        return [MOVED_AWAY]
+        record.events.append("list")
+        return list(record.documents)
+
+    def delete_document(document_id: str) -> None:
+        """Stand-in deletion that records which document went."""
+        record.deleted.append(document_id)
+        record.events.append(f"delete {document_id}")
 
     monkeypatch.setattr(backend, "extract_structured_chunks", parse)
     monkeypatch.setattr(backend, "list_documents", list_documents)
-    monkeypatch.setattr(backend, "delete_document", record.deleted.append)
+    monkeypatch.setattr(backend, "delete_document", delete_document)
     return record
 
 
+def _warned_about(caplog: pytest.LogCaptureFixture, document_id: str) -> bool:
+    """Whether a warning naming this document was logged."""
+    return any(
+        record.levelname == "WARNING" and document_id in record.getMessage()
+        for record in caplog.records
+    )
+
+
 def test_extract_never_deletes_a_document_because_of_its_path(ingest: SimpleNamespace) -> None:
-    """With nothing to replace, an upload deletes nothing, even a document listed at its path."""
+    """With nothing to replace, an upload deletes nothing, even documents listed at its path."""
     result = asyncio.run(backend._extract_and_dedupe(object(), PATH))
 
     assert ingest.deleted == []
@@ -63,11 +86,52 @@ def test_extract_never_deletes_a_document_because_of_its_path(ingest: SimpleName
 
 
 def test_extract_deletes_exactly_the_documents_it_replaces(ingest: SimpleNamespace) -> None:
-    """The documents the browser says the upload replaces are deleted, and only those."""
+    """Only the documents the browser names are deleted: d2 is at the path too, and stays."""
+    asyncio.run(backend._extract_and_dedupe(object(), PATH, replace_ids=["d1"]))
+
+    assert ingest.deleted == ["d1"]
+
+
+@pytest.mark.parametrize(
+    ("stored", "upload"),
+    [
+        (PATH, PATH),
+        (" Week 1 /  report.pdf ", PATH),  # saved before paths were cleaned
+        ("Week 1/a\\b.pdf", "Week 1/a-b.pdf"),  # the browser reads a backslash as "-"
+        (PATH, " Week 1/ report.pdf"),
+    ],
+)
+def test_a_document_still_at_the_path_is_deleted(
+    ingest: SimpleNamespace, stored: str, upload: str
+) -> None:
+    """One listing, after the slow parse and just before deleting, finds it still there."""
+    ingest.documents = _at(stored, "d1")
+
+    asyncio.run(backend._extract_and_dedupe(object(), upload, replace_ids=["d1"]))
+
+    assert ingest.deleted == ["d1"]
+    assert ingest.events == ["parse", "list", "delete d1"]
+
+
+def test_a_document_moved_away_during_the_upload_is_kept(
+    ingest: SimpleNamespace, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A document moved elsewhere while the file parsed is kept, and that is logged."""
+    ingest.documents = _at("Week 2/report.pdf", "d1") + _at(PATH, "d2")
+
     asyncio.run(backend._extract_and_dedupe(object(), PATH, replace_ids=["d1", "d2"]))
 
-    assert ingest.deleted == ["d1", "d2"]
-    assert ingest.listed == 0
+    assert ingest.deleted == ["d2"]
+    assert ingest.listed == 1
+    assert _warned_about(caplog, "d1")
+
+
+def test_a_missing_id_is_ignored(ingest: SimpleNamespace, caplog: pytest.LogCaptureFixture) -> None:
+    """An ID that no longer exists (deleted meanwhile, or never there) is skipped and logged."""
+    asyncio.run(backend._extract_and_dedupe(object(), PATH, replace_ids=["gone", "d1"]))
+
+    assert ingest.deleted == ["d1"]
+    assert _warned_about(caplog, "gone")
 
 
 def _unreadable(_file: Any) -> list[dict[str, Any]]:
@@ -94,6 +158,7 @@ def test_a_file_without_text_replaces_nothing(
         asyncio.run(backend._extract_and_dedupe(object(), PATH, replace_ids=["d1"]))
 
     assert ingest.deleted == []
+    assert ingest.listed == 0
 
 
 @pytest.fixture
@@ -145,6 +210,7 @@ def test_extract_form_without_ids_deletes_nothing(
 def test_extract_form_accepts_50_ids(client: TestClient, ingest: SimpleNamespace) -> None:
     """Fifty IDs is the most one upload can replace."""
     ids = [f"d{i}" for i in range(50)]
+    ingest.documents = _at(PATH, *ids)
 
     response = _upload(client, replace_ids=json.dumps(ids))
 

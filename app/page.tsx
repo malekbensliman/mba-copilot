@@ -46,7 +46,12 @@ import {
   type DocMove,
   type MoveOutcome,
 } from '@/lib/tree-moves';
-import { replaceIdsFor, uploadPath, withUploadedDocument } from '@/lib/uploads';
+import {
+  embedOrDiscard,
+  replaceIdsFor,
+  uploadPath,
+  withUploadedDocument,
+} from '@/lib/uploads';
 
 // Chunks embedded per /embed-batch request. A whole batch's text stays well
 // under Vercel's 4.5MB body limit, and each request finishes well under the
@@ -84,6 +89,11 @@ async function embedInBatches(
   }
 }
 
+/** Delete a document whose upload failed partway (see embedOrDiscard); best effort. */
+function discardDocument(id: string): Promise<Response> {
+  return fetch(`/api/backend/documents/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}
+
 /** A list of strings kept in this browser's localStorage, or [] when missing or invalid. */
 function readStoredList(key: string): string[] {
   try {
@@ -111,12 +121,15 @@ export default function Home() {
   const [isLoading, setIsLoading] = useState(false);
   const [documents, setDocuments] = useState<Document[]>([]);
   const [selectedDocIds, setSelectedDocIds] = useState<string[]>([]);
-  // Folders the student created that hold no documents yet (kept in this browser).
+  // Empty folders kept in this browser: made with "New folder", or emptied by a move.
   const [folders, setFolders] = useState<string[]>([]);
   // Questions wait for the document list: until it loads, the ticks can't be honoured.
   const [documentsLoaded, setDocumentsLoaded] = useState(false);
   const [documentsError, setDocumentsError] = useState<string | null>(null);
   const [isUploading, setIsUploading] = useState(false);
+  // The tree change in progress ("Moving…", "Deleting…"). Uploads and tree changes never
+  // overlap, or an upload could replace a document that's moving: each waits for the other.
+  const [treeWork, setTreeWork] = useState<string | null>(null);
   const [uploadStatus, setUploadStatus] = useState<string | null>(null);
   // Why the last upload failed. Unlike `error`, it stays until dismissed: the fix it
   // describes (e.g. a Public Blob store) takes longer to read than a 5-second banner.
@@ -135,6 +148,7 @@ export default function Home() {
   // once (processFiles), where the state it closes over can be out of date.
   const documentsRef = useRef<Document[]>([]);
   const foldersRef = useRef<string[]>([]);
+  const treeWorkRef = useRef<string | null>(null);
 
   const tokenStats = useMemo(() => {
     // Token counting with model context limits
@@ -293,6 +307,12 @@ export default function Home() {
 
   const processFiles = useCallback(async (files: File[]) => {
     if (files.length === 0) return;
+    // Uploads are switched off while the tree changes, but a dropped folder is read
+    // before this runs, and a tree change can start in that moment.
+    if (treeWorkRef.current) {
+      setError("A change to your documents is still running. Upload again once it's done.");
+      return;
+    }
 
     setIsUploading(true);
     setError(null);
@@ -423,8 +443,12 @@ export default function Home() {
           }
 
           const extracted: ExtractResponse = await extractRes.json();
-          // Step 3: Embed the parsed chunks in batches from the browser.
-          await embedInBatches(extracted, displayName, setUploadStatus);
+          // Step 3: Embed the parsed chunks in batches from the browser; if that fails
+          // partway, delete the half-stored document so no partial copy is left behind.
+          await embedOrDiscard(
+            () => embedInBatches(extracted, displayName, setUploadStatus),
+            () => discardDocument(extracted.document_id),
+          );
           data = {
             success: true,
             document_id: extracted.document_id,
@@ -449,7 +473,10 @@ export default function Home() {
           }
 
           const extracted: ExtractResponse = await res.json();
-          await embedInBatches(extracted, displayName, setUploadStatus);
+          await embedOrDiscard(
+            () => embedInBatches(extracted, displayName, setUploadStatus),
+            () => discardDocument(extracted.document_id),
+          );
           data = {
             success: true,
             document_id: extracted.document_id,
@@ -549,6 +576,10 @@ export default function Home() {
     await processFiles(acceptedFiles);
   }, [processFiles]);
 
+  // Uploads also wait for the document list to load: each one replaces the documents the
+  // list shows at its path, so without the list it would add a duplicate instead.
+  const uploadsOff = isUploading || treeWork !== null || !documentsLoaded;
+
   const { getRootProps, getInputProps, isDragActive } = useDropzone({
     onDrop,
     accept: {
@@ -559,7 +590,7 @@ export default function Home() {
       'text/markdown': ['.md'],
       'text/csv': ['.csv'],
     },
-    disabled: isUploading,
+    disabled: uploadsOff,
   });
 
   const handleFolderUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -585,6 +616,12 @@ export default function Home() {
     foldersRef.current = update(foldersRef.current);
     setFolders(foldersRef.current);
     writeStoredList(FOLDERS_KEY, foldersRef.current);
+  };
+
+  // The tree reports its changes here; the ref lets processFiles see one at once.
+  const changeTreeWork = (work: string | null) => {
+    treeWorkRef.current = work;
+    setTreeWork(work);
   };
 
   // Save new paths for documents (moves between folders, folder renames). Resolves to the
@@ -733,7 +770,7 @@ export default function Home() {
               {...getRootProps()}
               className={`border-2 border-dashed rounded-lg p-4 text-center cursor-pointer transition-colors
                 ${isDragActive ? 'border-columbia-500 bg-columbia-50' : 'border-slate-300 hover:border-columbia-400 hover:bg-slate-50'}
-                ${isUploading ? 'opacity-50 cursor-not-allowed' : ''}`}
+                ${uploadsOff ? 'opacity-50 cursor-not-allowed' : ''}`}
             >
               <input {...getInputProps()} />
               <Upload className="w-6 h-6 mx-auto mb-2 text-slate-400" />
@@ -754,7 +791,7 @@ export default function Home() {
             />
             <button
               onClick={() => folderInputRef.current?.click()}
-              disabled={isUploading}
+              disabled={uploadsOff}
               className="w-full mt-2 flex items-center justify-center gap-2 px-3 py-2 text-sm text-slate-600 hover:bg-slate-100 rounded-lg transition-colors disabled:opacity-50"
             >
               <FolderUp className="w-4 h-4" />
@@ -796,6 +833,8 @@ export default function Home() {
               folders={folders}
               onFoldersChange={changeFolders}
               onMove={moveDocuments}
+              working={treeWork ?? (isUploading ? 'Uploading…' : null)}
+              onWorkingChange={changeTreeWork}
             />
           </div>
 

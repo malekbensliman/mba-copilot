@@ -43,6 +43,13 @@ interface DocumentTreeProps {
   onFoldersChange: (update: (folders: string[]) => string[]) => void;
   /** Saves path changes; resolves to the moves that were saved, and a message unless all were. */
   onMove: (moves: DocMove[]) => Promise<MoveOutcome>;
+  /**
+   * The change in progress in the sidebar ("Moving…", "Uploading…"), or null. While one
+   * runs no other may start, so an upload never replaces a document that's moving.
+   */
+  working: string | null;
+  /** Starts (with what to show) or ends (null) one of the tree's own changes. */
+  onWorkingChange: (working: string | null) => void;
 }
 
 interface TreeNode {
@@ -62,6 +69,9 @@ type Editing = { mode: 'create'; parent: string } | { mode: 'rename'; path: stri
 
 /** The top level of the tree, as a folder path. */
 const TOP_LEVEL = '';
+
+/** Why a change can't start yet: another (an upload, a move, a delete) is running. */
+const WAIT = "Another change is still running. Try again once it's done.";
 
 /** A private drag type, so dropping on the chat box doesn't paste an ID into it. */
 const DRAG_TYPE = 'application/x-mba-copilot-item';
@@ -169,6 +179,8 @@ export default function DocumentTree({
   folders,
   onFoldersChange,
   onMove,
+  working,
+  onWorkingChange,
 }: DocumentTreeProps) {
   const [expandedFolders, setExpandedFolders] = useState<Set<string>>(new Set());
   const [editing, setEditing] = useState<Editing | null>(null);
@@ -178,9 +190,7 @@ export default function DocumentTree({
   const [dragged, setDragged] = useState<Dragged | null>(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  // The change in progress ("Moving…", "Deleting…"): while one runs, no other may start.
-  const [working, setWorking] = useState<string | null>(null);
-  const busy = working !== null;
+  const busy = working !== null; // see the `working` prop
 
   const tree = useMemo(() => buildTree(documents, folders), [documents, folders]);
 
@@ -226,6 +236,10 @@ export default function DocumentTree({
    * of a folder that moved or was renamed as a whole (the plan's `folder` is its new one).
    */
   const run = async (plan: MovePlan, from?: string) => {
+    if (busy) {
+      setError(WAIT); // say, a drag that began before an upload started
+      return;
+    }
     if ('error' in plan) {
       setError(plan.error);
       return;
@@ -233,8 +247,8 @@ export default function DocumentTree({
     setError(null);
     let saved = plan.moves;
     if (plan.moves.length > 0) {
-      setWorking('Moving…');
-      const outcome = await onMove(plan.moves).finally(() => setWorking(null));
+      onWorkingChange('Moving…');
+      const outcome = await onMove(plan.moves).finally(() => onWorkingChange(null));
       setError(outcome.error);
       saved = outcome.saved;
       if (saved.length === 0) return; // nothing moved, so no folder changed
@@ -255,6 +269,10 @@ export default function DocumentTree({
 
   const submitName = (value: string) => {
     if (!editing) return;
+    if (busy) {
+      setError(WAIT); // the input opened before the change began; it stays open
+      return;
+    }
     if (editing.mode === 'create') {
       const plan = planNewFolder(documents, folders, editing.parent, value);
       if ('error' in plan) {
@@ -290,11 +308,20 @@ export default function DocumentTree({
     }
     setError(null);
     if (docCount > 0) {
-      setWorking('Deleting…');
-      await Promise.all(node.documentIds.map((id) => onDelete(id))).finally(() => setWorking(null));
+      onWorkingChange('Deleting…');
+      await Promise.all(node.documentIds.map((id) => onDelete(id))).finally(() =>
+        onWorkingChange(null),
+      );
     }
     // From the latest list, not the one read before the await.
     onFoldersChange((latest) => removeFolderPaths(latest, node.path));
+  };
+
+  const deleteDocument = async (id: string) => {
+    if (busy) return;
+    setError(null);
+    onWorkingChange('Deleting…');
+    await onDelete(id).finally(() => onWorkingChange(null));
   };
 
   const startDrag = (event: DragEvent<HTMLDivElement>, item: Dragged) => {
@@ -420,7 +447,7 @@ export default function DocumentTree({
             </p>
           </div>
           <button
-            onClick={() => onDelete(doc.id)}
+            onClick={() => void deleteDocument(doc.id)}
             disabled={busy}
             className="opacity-0 group-hover:opacity-100 p-1.5 hover:bg-red-50 rounded transition-all"
             title="Delete document"
