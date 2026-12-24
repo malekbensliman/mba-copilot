@@ -10,3 +10,4 @@
   only: the shared file wins again at the next launch.
 - The setup skill is `.claude/skills/setup-copilot`; it points to
   `.agents/skills/setup-copilot/SKILL.md`, the copy Codex reads, so both agents follow one text.
+  Keep it a real file, not a symlink: Git on Windows usually checks symlinks out as text files.
