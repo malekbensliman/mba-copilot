@@ -144,6 +144,20 @@ async function handleExtract(request: NextRequest) {
 
     if (!response.ok) {
       const errorText = await response.text();
+      // A 400 carries a message written for the student (say, a file with no text):
+      // pass it on as it is rather than wrapped in the backend's raw reply.
+      if (response.status === 400) {
+        const detail = (() => {
+          try {
+            return JSON.parse(errorText).detail;
+          } catch {
+            return undefined;
+          }
+        })();
+        if (typeof detail === 'string') {
+          return NextResponse.json({ error: detail }, { status: 400 });
+        }
+      }
       throw new Error(`Backend extraction failed: ${response.status} - ${errorText}`);
     }
 

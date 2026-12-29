@@ -32,6 +32,7 @@ import type {
 } from './types';
 import { DEFAULT_SETTINGS } from './types';
 import { summarizeUploads } from '@/lib/upload-summary';
+import { describeUnreadVisuals } from '@/lib/unread-visuals';
 import {
   DESELECTED_KEY,
   deselectedOf,
@@ -134,6 +135,9 @@ export default function Home() {
   // Why the last upload failed. Unlike `error`, it stays until dismissed: the fix it
   // describes (e.g. a Public Blob store) takes longer to read than a 5-second banner.
   const [uploadError, setUploadError] = useState<string | null>(null);
+  // One line per uploaded file with pictures or charts the copilot couldn't read. Stays
+  // until dismissed or the next upload, so the student can see what wasn't learned.
+  const [unreadNotes, setUnreadNotes] = useState<string[]>([]);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [sidebarWidth, setSidebarWidth] = useState(320); // Default 320px (was w-80 = 20rem = 320px)
   const [isResizing, setIsResizing] = useState(false);
@@ -317,6 +321,8 @@ export default function Home() {
     setIsUploading(true);
     setError(null);
     setUploadError(null);
+    setUnreadNotes([]);
+    const notes: string[] = [];
 
     const supportedExtensions = ['.pdf', '.docx', '.pptx', '.txt', '.md', '.csv'];
     const validFiles = files.filter((f) =>
@@ -368,6 +374,7 @@ export default function Home() {
         console.log('Uploading file:', file.name, 'with path:', finalFilename, 'size:', file.size);
 
         let data: UploadResponse;
+        let extracted: ExtractResponse;
         // The documents this upload replaces, which the backend deletes once the file is
         // read. Taken from the latest list right before each request (see replaceIdsFor).
         let replaceIds: string[] = [];
@@ -442,7 +449,7 @@ export default function Home() {
             throw new Error(errData.error || errData.detail || 'Failed to process upload');
           }
 
-          const extracted: ExtractResponse = await extractRes.json();
+          extracted = await extractRes.json();
           // Step 3: Embed the parsed chunks in batches from the browser; if that fails
           // partway, delete the half-stored document so no partial copy is left behind.
           await embedOrDiscard(
@@ -472,7 +479,7 @@ export default function Home() {
             throw new Error(errData.detail || 'Upload failed');
           }
 
-          const extracted: ExtractResponse = await res.json();
+          extracted = await res.json();
           await embedOrDiscard(
             () => embedInBatches(extracted, displayName, setUploadStatus),
             () => discardDocument(extracted.document_id),
@@ -486,6 +493,8 @@ export default function Home() {
         }
 
         successCount++;
+        const note = describeUnreadVisuals(file.name, extracted.unread);
+        if (note) notes.push(note);
 
         // Show the new document immediately from data we already have. We do
         // NOT refetch from the backend here: Pinecone serverless is eventually
@@ -517,6 +526,7 @@ export default function Home() {
     const summary = summarizeUploads({ successCount, failCount, folderName, firstFailure });
     setUploadStatus(summary.status);
     setUploadError(summary.error);
+    setUnreadNotes(notes);
 
     setIsUploading(false);
     setTimeout(() => setUploadStatus(null), 3000);
@@ -816,6 +826,24 @@ export default function Home() {
               <div role="alert" className="mt-2 rounded border border-red-200 bg-red-50 p-2 text-sm text-red-700">
                 <p>{uploadError}</p>
                 <button onClick={() => setUploadError(null)} className="mt-1 text-xs underline">
+                  Dismiss
+                </button>
+              </div>
+            )}
+
+            {unreadNotes.length > 0 && (
+              <div role="status" className="mt-2 rounded border border-amber-200 bg-amber-50 p-2 text-sm text-amber-800">
+                <p className="font-medium">Pictures and charts weren&apos;t read</p>
+                <p className="mt-1 text-xs">
+                  The copilot reads text only, so it can&apos;t answer from these.
+                </p>
+                <ul className="mt-1 list-disc space-y-1 pl-4">
+                  {/* Two files in a folder can share a name, so the position keys each line. */}
+                  {unreadNotes.map((note, i) => (
+                    <li key={i}>{note}</li>
+                  ))}
+                </ul>
+                <button onClick={() => setUnreadNotes([])} className="mt-1 text-xs underline">
                   Dismiss
                 </button>
               </div>

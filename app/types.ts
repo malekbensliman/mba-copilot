@@ -1,5 +1,7 @@
 // Types for MBA Copilot
 
+import type { UnreadVisuals } from '../lib/unread-visuals.ts';
+
 export interface Message {
   role: 'user' | 'assistant';
   content: string;
@@ -53,6 +55,8 @@ export interface ExtractResponse {
   uploaded_at: string;
   total_chunks: number;
   chunks: ExtractedChunk[];
+  /** Pictures and charts the copilot can't read; null when the file wasn't checked. */
+  unread?: UnreadVisuals | null;
 }
 
 export interface DocumentsResponse {
