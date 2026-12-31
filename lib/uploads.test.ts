@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  againIfReplyLost,
   embedOrDiscard,
   isIdList,
   replaceIdsFor,
@@ -124,4 +125,21 @@ test('a clean-up that fails is ignored: the indexing error still shows', async (
     throw new Error('Failed to fetch');
   };
   await assert.rejects(embedOrDiscard(rateLimited, throwsAtOnce), { message: 'Rate limit reached' });
+});
+
+test('a lost reply is asked for again, once; an error the server sent is not', async () => {
+  const run = async (...results: Array<Error | string>) => {
+    let calls = 0;
+    const outcome = await againIfReplyLost(async () => {
+      const result = results[calls++];
+      if (result instanceof Error) throw result;
+      return result;
+    }).catch((err: Error) => err.message);
+    return [outcome, calls];
+  };
+
+  assert.deepEqual(await run('read'), ['read', 1]);
+  assert.deepEqual(await run(new TypeError('Failed to fetch'), 'read'), ['read', 2]);
+  assert.deepEqual(await run(new TypeError('a'), new TypeError('b')), ['b', 2]);
+  assert.deepEqual(await run(new Error('No text')), ['No text', 1]);
 });

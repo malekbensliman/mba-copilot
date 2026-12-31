@@ -9,8 +9,15 @@ from types import SimpleNamespace
 from typing import Any
 from unittest import mock
 
+import fitz  # PyMuPDF
 import pytest
 from PIL import Image
+from pptx import Presentation
+from pptx.opc.constants import RELATIONSHIP_TYPE as RT
+from pptx.opc.package import Part
+from pptx.opc.packuri import PackURI
+from pptx.oxml.ns import qn
+from pptx.util import Inches
 
 from serverless.backend import index as backend
 
@@ -43,7 +50,7 @@ def _extract(upload: _Upload, client: mock.MagicMock) -> dict[str, Any]:
 
 
 def _image(request: dict[str, Any]) -> Image.Image:
-    part = request["messages"][1]["content"][0]
+    part = request["messages"][1]["content"][-1]
     head, data = part["image_url"]["url"].split(",")
     assert head == "data:image/jpeg;base64"
     return Image.open(io.BytesIO(base64.b64decode(data)))
@@ -137,7 +144,103 @@ def test_transparent_pictures_get_a_white_background() -> None:
     out = io.BytesIO()
     Image.new("RGBA", (3000, 100), (0, 0, 0, 0)).save(out, format="PNG")
 
-    image = Image.open(io.BytesIO(backend._to_jpeg(out.getvalue())))
+    image = backend._open_picture(out.getvalue())
 
     assert image.size[0] == backend.VISUAL_MAX_SIDE
     assert image.getpixel((5, 5)) == (255, 255, 255)
+
+
+def _color(red: int) -> io.BytesIO:
+    out = io.BytesIO()
+    Image.new("RGB", (200, 200), (red, 0, 0)).save(out, format="PNG")
+    return out
+
+
+def _portraits() -> bytes:
+    """Three titled slides with the same small logo; the first also has six small portraits."""
+    prs = Presentation()
+    for number in range(3):
+        slide = prs.slides.add_slide(prs.slide_layouts[5])
+        slide.shapes.title.text = f"Creative\nentrepreneurs {number + 1}"
+        slide.shapes.add_picture(_color(255), Inches(9), Inches(0), Inches(0.8), Inches(0.8))
+        for i in range(6 if number == 0 else 0):
+            slide.shapes.add_picture(_color(i), Inches(i), Inches(3), Inches(0.9), Inches(0.9))
+    out = io.BytesIO()
+    prs.save(out)
+    return out.getvalue()
+
+
+def test_small_pictures_on_a_slide_are_read_together_and_logos_skipped() -> None:
+    """Six portraits make one image, sent with the slide's text; a repeated logo isn't read."""
+    client = _model("Six portraits.")
+
+    result = _extract(_Upload(_portraits(), "deck.pptx"), client)
+
+    client.chat.completions.create.assert_called_once()
+    request = client.chat.completions.create.call_args.kwargs
+    texts = [part["text"] for part in request["messages"][1]["content"][:-1]]
+    assert "6 separate pictures" in texts[0]
+    assert "entrepreneurs 1" in texts[1]
+    assert _image(request).size == (1500, 1000)
+    assert result["chunks"][-1]["text"] == (
+        '[Slide 1 "Creative entrepreneurs 1": pictures and charts, described by AI]\nSix portraits.'
+    )
+
+
+def test_small_pictures_that_fail_are_all_reported() -> None:
+    """Nothing is skipped silently: each of the six portraits is counted as unread."""
+    result = _extract(_Upload(_portraits(), "deck.pptx"), _model(ValueError("no")))
+
+    assert result["unread"]["pictures"] == [1] * 6
+
+
+def test_a_picture_that_cannot_be_opened_is_reported_and_the_rest_read() -> None:
+    """One broken file on a sheet doesn't take the others with it."""
+    sheet, failed = backend._on_one_sheet([_color(1).getvalue(), b"not a picture"])
+
+    assert sheet is not None
+    assert failed == 1
+    assert backend._on_one_sheet([b"not a picture"]) == (None, 1)
+
+
+def test_small_pictures_in_a_pdf_count_unless_they_repeat() -> None:
+    """A page of small portraits is read; a logo on every page doesn't get every page read."""
+    doc = fitz.open()
+    logo = 0
+    for number in range(4):
+        page = doc.new_page()
+        page.insert_text((72, 72), "Text")
+        logo = page.insert_image(
+            fitz.Rect(500, 20, 550, 70), xref=logo, stream=None if logo else _color(255).getvalue()
+        )
+        if number == 1:
+            page.insert_image(fitz.Rect(100, 300, 160, 360), stream=_color(9).getvalue())
+
+    assert backend._pdf_unread_visuals(doc.tobytes())["pictures"] == [2]
+
+
+def test_a_picture_stored_only_as_svg_is_read() -> None:
+    """Newer decks can hold a picture as SVG, without a PNG copy."""
+    prs = Presentation()
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+    picture = slide.shapes.add_picture(_color(1), Inches(1), Inches(1), Inches(4), Inches(4))
+    svg = (
+        b'<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50">'
+        b'<rect width="100" height="50" fill="#0000ff"/></svg>'
+    )
+    part = Part(PackURI("/ppt/media/image9.svg"), "image/svg+xml", slide.part.package, svg)
+    blip = next(picture._element.iter(qn("a:blip")))
+    blip.attrib.clear()
+    svg_blip = blip.makeelement(backend.SVG_BLIP)
+    svg_blip.set(qn("r:embed"), slide.part.relate_to(part, RT.IMAGE))
+    blip.append(svg_blip)
+    out = io.BytesIO()
+    prs.save(out)
+
+    (visual,) = backend._pptx_visuals(out.getvalue())
+
+    assert visual.jpeg is not None
+    image = Image.open(io.BytesIO(visual.jpeg))
+    assert image.size == (1600, 800)
+    red, _, blue = image.convert("RGB").tobytes()[:3]
+    assert blue > 200 > red
