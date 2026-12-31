@@ -135,7 +135,7 @@ export default function Home() {
   // Why the last upload failed. Unlike `error`, it stays until dismissed: the fix it
   // describes (e.g. a Public Blob store) takes longer to read than a 5-second banner.
   const [uploadError, setUploadError] = useState<string | null>(null);
-  // One line per uploaded file with pictures or charts the copilot couldn't read. Stays
+  // One line per uploaded file with pictures or charts that weren't read. Stays
   // until dismissed or the next upload, so the student can see what wasn't learned.
   const [unreadNotes, setUnreadNotes] = useState<string[]>([]);
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -435,7 +435,7 @@ export default function Home() {
           // Step 2: Extract — backend downloads parts, concatenates, and parses
           // into chunks (no embedding yet), so this request stays under the
           // serverless time limit even for large files.
-          setUploadStatus(`Processing ${displayName}... Do not refresh the page.`);
+          setUploadStatus(`Reading ${displayName}... Pictures and charts can take a minute or two. Do not refresh the page.`);
           replaceIds = replaceIdsFor(documentsRef.current, finalFilename);
           const extractRes = await fetch('/api/upload-chunk?action=extract', {
             method: 'POST',
@@ -468,6 +468,7 @@ export default function Home() {
           replaceIds = replaceIdsFor(documentsRef.current, finalFilename);
           formData.append('replace_ids', JSON.stringify(replaceIds));
 
+          setUploadStatus(`Reading ${displayName}... Pictures and charts can take a minute or two. Do not refresh the page.`);
           const res = await fetch('/api/backend/extract', {
             method: 'POST',
             body: formData,
@@ -831,9 +832,9 @@ export default function Home() {
 
             {unreadNotes.length > 0 && (
               <div role="status" className="mt-2 rounded border border-amber-200 bg-amber-50 p-2 text-sm text-amber-800">
-                <p className="font-medium">Pictures and charts weren&apos;t read</p>
+                <p className="font-medium">Some pictures and charts weren&apos;t read</p>
                 <p className="mt-1 text-xs">
-                  The copilot reads text only, so it can&apos;t answer from these.
+                  The copilot can&apos;t answer from these. To try again, upload the file again.
                 </p>
                 <ul className="mt-1 list-disc space-y-1 pl-4">
                   {/* Two files in a folder can share a name, so the position keys each line. */}

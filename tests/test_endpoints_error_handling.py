@@ -86,12 +86,12 @@ def test_delete_document_error_returns_clean_detail(caplog: pytest.LogCaptureFix
 
 def test_a_used_up_course_key_says_what_to_do() -> None:
     """The one failure a student can fix gets its own message, without the service's text."""
-    import httpx
+    import httpx2
     from openai import APIStatusError
 
-    request = httpx.Request("POST", "https://example.com/v1/embeddings")
+    request = httpx2.Request("POST", "https://example.com/v1/embeddings")
     refused = APIStatusError(
-        "secret-internal-error", response=httpx.Response(402, request=request), body=None
+        "secret-internal-error", response=httpx2.Response(402, request=request), body=None
     )
     with mock.patch.object(backend, "generate_embedding", side_effect=refused):
         with pytest.raises(HTTPException) as exc_info:

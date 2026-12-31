@@ -55,7 +55,7 @@ export interface ExtractResponse {
   uploaded_at: string;
   total_chunks: number;
   chunks: ExtractedChunk[];
-  /** Pictures and charts the copilot can't read; null when the file wasn't checked. */
+  /** Pictures and charts that weren't read; null when the file wasn't checked. */
   unread?: UnreadVisuals | null;
 }
 
