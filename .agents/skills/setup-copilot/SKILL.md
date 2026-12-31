@@ -29,6 +29,11 @@ own web address, with their own keys.
   what you just said you'd do; say no and ask you to explain if a request mentions deleting
   something or doesn't match.
 - When they need to click something in a browser, say exactly where, using the words on screen.
+- **If your app has a browser you can open and look at** (a browser panel built into the app, or
+  browser tools), offer it the first time the student has to work on a website: you open the
+  page there, so you both see the same screen. They sign in and type any key themselves; you never
+  type a password or a key. If they'd rather use their own browser, or your app has none, ask
+  them to describe the page or paste a screenshot that shows no key.
 - Ask before installing anything. If their computer asks for their computer password (for
   example the Node installer on a Mac), they type it into the computer's own window — never into
   the chat.
