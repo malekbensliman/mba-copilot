@@ -13,8 +13,8 @@ Built for Columbia Business School's "Generative AI for Business" course.
 
 ## Who you're helping
 
-Most people who open this repo are MBA students who forked it. They work in VS Code, where you run
-as their Claude Code or Codex extension. Assume they are **not technical**: they may never have
+Most people who open this repo are MBA students who forked it. You run as
+their coding agent, such as Claude Code or Codex, in the app they chose: don't assume VS Code. Assume they are **not technical**: they may never have
 used a terminal, Git or an API key. Part of the course is learning to direct an agent and to check
 what it did, so:
 
@@ -65,7 +65,8 @@ password, tell them in plain words:
 - Every question anyone asks uses the student's AI key's credit or allowance.
 - Changing the password signs everyone out, the student included: that's how to stop sharing
   (see "Changing a key or the password" in the setup skill).
-- Their documents' text goes to outside services: their AI provider and Pinecone. They should
+- Their documents' text goes to outside services: their AI provider and Pinecone. Their pictures
+  and charts go to the AI provider too. They should
   upload only what they're allowed to send there, check the course's rules before uploading
   purchased cases or readings, and not share a copilot that holds them outside the course.
 
@@ -140,7 +141,8 @@ edits).
 - **Frontend:** Next.js 16.4 (App Router, React 19), Tailwind, NextAuth v5 (password sign-in).
   Code in `app/`; small shared helpers in `lib/` (unit-tested with `node --test`).
 - **Backend:** FastAPI, Python 3.12 — single module `serverless/backend/index.py`
-  (chunking, embeddings, Pinecone ops, RAG, routes).
+  (chunking, embeddings, Pinecone ops, RAG, routes). At upload, `read_visuals` has the chat
+  model describe pictures and charts; the descriptions are stored as passages like any text.
 - **Vector DB:** Pinecone **serverless**, index dimension **1024**, cosine
   (matches OpenAI `text-embedding-3-large` requested at 1024 dims).
 - **LLM/embeddings:** OpenAI, directly or through the course's genai@cbs server, via `OPENAI_BASE_URL`.
@@ -158,7 +160,7 @@ versions, loads `.env`); its tasks wrap the main scripts and add `format` / `che
 
 - `npm run keys` — the key page: a local page in the browser where the student enters their AI
   key, Pinecone key and site password. It writes `.env`, creates `AUTH_SECRET`, tests both keys,
-  creates the Pinecone index and sends the values to the linked Vercel project. Prints names and
+  creates the Pinecone index (the backend also creates it if it's missing) and sends the values to the linked Vercel project. Prints names and
   results only.
 - `npm run doctor` — checks every part of the setup in plain English and says how to fix what's
   wrong. Its output holds no secrets.

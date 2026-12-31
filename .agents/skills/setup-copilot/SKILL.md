@@ -6,8 +6,8 @@ description: Set up, finish setting up, or repair a student's MBA Copilot — fr
 # Set up an MBA Copilot
 
 You're helping a student who is probably **not technical** put their own MBA Copilot online.
-They forked this repo on GitHub, cloned their fork to this folder and opened it in VS Code, where
-you run as their Claude Code or Codex extension. By the end, their copilot runs on Vercel at their
+They forked this repo on GitHub and cloned their fork to this folder, where you run as their coding
+agent (Claude Code or Codex, in the desktop app, a terminal or VS Code). By the end, their copilot runs on Vercel at their
 own web address, with their own keys.
 
 ## How to run this
@@ -24,7 +24,7 @@ own web address, with their own keys.
 - Before each step, say in one sentence what you're doing and why. Report results in plain
   words; don't show commands or code unless they ask. If they ask what you ran or why, show the
   exact command and explain it: checking your work is part of the course.
-- Before your first command, tell the student that your panel will ask their permission before
+- Before your first command, tell the student that you'll ask their permission before
   each command, and give them the rule: during setup that's normal, so allow it when it matches
   what you just said you'd do; say no and ask you to explain if a request mentions deleting
   something or doesn't match.
@@ -75,9 +75,9 @@ Goal: Node, Git, this project's packages, and a Vercel sign-in.
      through it.
    - Windows: `winget install OpenJS.NodeJS.LTS`.
 
-   If `node` still isn't found after installing, VS Code has to restart to see it: ask the
-   student to quit VS Code completely (Mac: **Code → Quit Visual Studio Code**; Windows: close
-   its window), open it again on this folder, and say "continue setup".
+   If `node` still isn't found after installing, the app you run in has to restart to see it: ask
+   the student to quit that app completely, open it again on this folder, and say "continue
+   setup".
 2. Check `git --version`. If Git is missing:
    - Mac: running `git --version` opens Apple's "install developer tools" window. Ask the
      student to click **Install** and wait for it to finish (5–10 minutes), then check again.
@@ -89,8 +89,8 @@ Goal: Node, Git, this project's packages, and a Vercel sign-in.
 6. **Claude Code only, optional: the Vercel plugin.** `.claude/settings.json` lists it, but
    listing doesn't install it. Setup works fine without it; it helps later (deploy status,
    logs). Offer to install it: `claude plugin install vercel@claude-plugins-official --scope project`,
-   then start a new conversation. If the `claude` command isn't found (the VS Code extension
-   doesn't always put it on the computer's PATH), skip this step. Codex: skip this step.
+   then start a new conversation. If the `claude` command isn't found (it isn't always on
+   the computer's PATH), skip this step. Codex: skip this step.
 
 **Pause.** Tell the student their Vercel username and ask: is that the account you just signed
 in to? Wait for "continue".
@@ -184,8 +184,9 @@ for "continue".
    again.
 2. Give the student their site's address (from the deploy, or the doctor). Ask them to open it,
    sign in with their password, start adding their documents, and ask a question that one of
-   them answers. The copilot reads text only, with no OCR: scanned pages, and charts or tables
-   saved as pictures, give it nothing to work from.
+   them answers. Pictures, charts and scanned pages are described by the AI model at upload, so a
+   file full of them takes a minute or two, and exact numbers read from a chart should be checked.
+   Diagrams drawn with shapes in PowerPoint aren't seen: they save the deck as a PDF first.
 
 **Pause.** Ask: did your copilot answer from your documents, and list them under **Sources
 Used**?
@@ -198,6 +199,8 @@ If yes, congratulate them, then tell them:
 - Course updates: on GitHub, open their fork, click **Sync fork**, then **Update branch**;
   Vercel rebuilds the site by itself.
 - To change a key or the password later, ask you (see below).
+- If they set this up for a course assignment, the running copilot may not be all of it: they go
+  back to the assignment, or to their course's AI coach, for what to do and hand in next.
 
 ## Changing a key or the password
 

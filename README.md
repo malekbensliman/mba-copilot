@@ -21,7 +21,12 @@ Your personal AI assistant for MBA coursework. Upload your course materials and 
 
 ## Quick Start (For Students)
 
-You'll create a few free accounts and get your keys in your browser. Then the agent you use in VS Code (Claude Code or Codex) does the technical setup with you. **No coding required.** It takes about an hour in all, and you can stop after any stage and pick up later.
+You'll create a few free accounts and get your keys in your browser. Then choose how to set up your copilot:
+
+- **With a coding agent on your computer,** such as Claude Code or Codex, in the app you like: it does the technical setup with you. Follow all the steps below.
+- **In your browser,** with nothing to install: do Steps 1 to 3, then [Set it up in your browser](#set-it-up-in-your-browser-instead-of-steps-4-and-5) instead of Steps 4 and 5.
+
+**No coding required.** It takes about an hour in all, and you can stop at any point and pick up later. Either way, you use your finished copilot in your browser.
 
 ### Step 1: Create your accounts (10 minutes)
 
@@ -29,7 +34,7 @@ Start with GitHub: Vercel and Pinecone let you sign up with your GitHub account,
 
 1. **GitHub:** create a free account at <a href="https://github.com/signup" target="_blank">github.com</a> if you don't have one.
 2. **Vercel** (hosts your site): sign up at <a href="https://vercel.com/signup" target="_blank">vercel.com</a> on the free **Hobby** plan, with **Continue with GitHub**.
-3. **Pinecone** (stores your documents' text): sign up at <a href="https://app.pinecone.io" target="_blank">app.pinecone.io</a> with your GitHub account too. You can "Skip" the optional account questions. As soon as your account is ready, Pinecone shows you an API key, and only this once: copy it and save it somewhere private, such as your password manager. That's your Pinecone key for Step 5.
+3. **Pinecone** (stores your documents' text): sign up at <a href="https://app.pinecone.io" target="_blank">app.pinecone.io</a> with your GitHub account too. You can "Skip" the optional account questions. As soon as your account is ready, Pinecone shows you an API key, and only this once: copy it and save it somewhere private, such as your password manager. That's your Pinecone key for the setup.
 
 ### Step 2: Fork the repo
 
@@ -37,13 +42,13 @@ Go to the [MBA Copilot repository](https://github.com/malekbensliman/mba-copilot
 
 ### Step 3: Get your keys (5 minutes)
 
-You'll paste two keys into the key page in Step 5. The course, OpenAI and Pinecone show a new key only once, so save each one somewhere private as soon as you copy it, such as your password manager. If you lose one, make a new one.
+You'll need two keys for the setup. The course, OpenAI and Pinecone show a new key only once, so save each one somewhere private as soon as you copy it, such as your password manager. If you lose one, make a new one.
 
-**Important:** your keys never go into your agent's chat. During setup, a page on your own computer opens for them, and it's the only place you type them. If you paste a key into the chat by mistake, create a new key on that site, delete the old one, and enter the new one in the key page.
+**Important:** your keys never go into your agent's chat. With a coding agent, a page on your own computer opens for them; in your browser, you type them in your project's settings on Vercel. Those are the only places for them. If you paste a key into the chat by mistake, create a new key on that site, delete the old one, and enter the new one there.
 
 **Your AI key.** You have two options:
 
-- **Option A — the course's key (the course pays):** sign in on <a href="https://genai-at-cbs.vercel.app/mba-copilot" target="_blank">genai@cbs</a>, open **Your AI key** and click **Get my key**. It has a spending limit and an end date, both shown on that page. **To use your copilot after that, you'll need your own OpenAI key (Option B).** Your questions and your documents' text pass through the genai@cbs server, which doesn't store them.
+- **Option A — the course's key (the course pays):** sign in on <a href="https://genai-at-cbs.vercel.app/mba-copilot" target="_blank">genai@cbs</a>, open **Your AI key** and click **Get my key**. It has a spending limit and an end date, both shown on that page. **To use your copilot after that, you'll need your own OpenAI key (Option B).** Your questions, your documents' text and their pictures and charts pass through the genai@cbs server, which doesn't store them.
 - **Option B — your own OpenAI account,** from the start or when the course's key runs out: go to <a href="https://platform.openai.com/api-keys" target="_blank">platform.openai.com</a>, sign in, click **Create new secret key**, then copy the key and save it. You'll be charged based on usage (~$1–5/semester).
 
 A Claude (Anthropic) API key won't work: besides writing answers, your copilot uses its AI key to search your documents, with a kind of model Anthropic doesn't offer.
@@ -52,41 +57,45 @@ A Claude (Anthropic) API key won't work: besides writing answers, your copilot u
 
 ### Step 4: Copy your fork to your computer
 
-You have two options. Both copy your fork into a new **mba-copilot** folder and open it in VS Code.
+You have three options. Each copies your fork into a new **mba-copilot** folder on your computer. **Pick a place that Dropbox, OneDrive, iCloud or Google Drive doesn't sync:** the setup adds thousands of small files. On many computers, Documents and Desktop are synced.
 
-**Option A — VS Code's menus (recommended):**
+**Option A — ask your agent (recommended):** in your agent's app, such as Claude Code or Codex, type this, with the address of your own fork:
+
+> Copy my fork https://github.com/YOUR_USERNAME/mba-copilot into a new folder on my computer that no cloud drive syncs, and tell me where it is.
+
+Then start a new session of your agent in that **mba-copilot** folder.
+
+**Option B — VS Code's menus,** if you use VS Code:
 
 1. In VS Code, click **File → New Window**. On the Welcome page that opens, click **Clone Git Repository…** (if the Welcome page doesn't open, click **Help → Welcome**).
 2. In the box that appears at the top of VS Code, click **Clone from GitHub**. If VS Code says *The extension 'GitHub' wants to sign in using GitHub*, click **Allow**, sign in to GitHub in the browser page that opens (and authorize VS Code if asked), then come back to VS Code.
 3. A list of your GitHub repositories appears. Pick **YOUR_USERNAME/mba-copilot**: your own copy, not *malekbensliman/mba-copilot*.
-4. A window asks where to put it. Go to the folder where you want it (for example **Documents**) and click **Select as Repository Destination**. Don't create a new folder for it: VS Code creates the **mba-copilot** folder inside the one you pick.
+4. A window asks where to put it. Go to the folder where you want it and click **Select as Repository Destination**. Don't create a new folder for it: VS Code creates the **mba-copilot** folder inside the one you pick.
 5. When VS Code asks whether to open the repository, click **Open**.
+6. When VS Code asks *Do you trust the authors of the files in this folder?*, click **Yes, I trust the authors**. If you see a **Restricted Mode** bar at the top instead, click **Manage**, then **Trust**.
 
-**Option B — the terminal:**
+**Option C — a terminal:**
 
-1. In VS Code, click **Terminal → New Terminal**.
-2. In the terminal, go to the folder where you want it (for example your Documents folder), then clone your fork, with your GitHub username instead of `YOUR_USERNAME`:
+1. Go to the folder where you want it (for example your home folder), then clone your fork, with your GitHub username instead of `YOUR_USERNAME`:
 
    ```bash
-   cd ~/Documents
+   cd ~
    git clone https://github.com/YOUR_USERNAME/mba-copilot.git
    ```
 
-3. In VS Code's menu, click **File → Open Folder…** and open the new **mba-copilot** folder inside the folder you chose.
+2. Open the new **mba-copilot** folder in your agent's app.
 
-**Then trust the folder.** When VS Code asks *Do you trust the authors of the files in this folder?*, click **Yes, I trust the authors**. If you see a **Restricted Mode** bar at the top instead, click **Manage**, then **Trust**.
-
-If **Clone Git Repository…** doesn't appear (or the terminal can't find `git`), Git isn't installed yet: ask your agent to *install Git for me*, then quit and reopen VS Code and start this step again.
+If **Clone Git Repository…** doesn't appear in VS Code (or the terminal can't find `git`), Git isn't installed yet: ask your agent to *install Git for me*, then quit and reopen the app and start this step again.
 
 ### Step 5: Set it up with your agent (about 30 minutes)
 
-Open your agent's chat in VS Code (Claude Code or Codex) and type:
+In your agent's app, open the **mba-copilot** folder and type:
 
 > Set up my MBA Copilot
 
 Your agent works through the five stages below, one at a time. After each stage, it stops and tells you what to check; when it looks right, type **continue**. Whenever it needs you to do something, it tells you exactly where to click.
 
-Before your agent runs a command, its panel asks your permission. During setup that's normal: allow it when it matches what your agent just said it would do. Say no, and ask your agent to explain, if a request mentions deleting something or doesn't match what it told you.
+Before your agent runs a command, it asks your permission. During setup that's normal: allow it when it matches what your agent just said it would do. Say no, and ask your agent to explain, if a request mentions deleting something or doesn't match what it told you.
 
 #### Stage 1: Tools on your computer
 
@@ -94,8 +103,8 @@ Before your agent runs a command, its panel asks your permission. During setup t
 - **What you do:**
   1. Each time your agent asks to install something, reply **yes**. On a Mac, it may ask you to download the Node.js installer instead: open the downloaded file and click through it.
   2. If your computer asks for its own password, type it in your computer's window, never in the chat.
-  3. If your agent asks you to restart VS Code, quit it completely, open it again and type *continue setup*.
-  4. For Vercel, a page opens in your browser (or your agent gives you a link and a code). Sign in with **Continue with GitHub** and confirm, then go back to VS Code.
+  3. If your agent asks you to restart its app, quit it completely, open it again on the same folder and type *continue setup*.
+  4. For Vercel, a page opens in your browser (or your agent gives you a link and a code). Sign in with **Continue with GitHub** and confirm, then go back to your agent.
 - **What you check:** your agent tells you your Vercel username. Make sure it's yours.
 
 #### Stage 2: Your Vercel project
@@ -104,7 +113,7 @@ Before your agent runs a command, its panel asks your permission. During setup t
 - **What you do:**
   1. Open the link (vercel.com/new). Under **Import Git Repository**, find **mba-copilot** and click **Import**. If it isn't listed, click **Adjust GitHub App Permissions** and give Vercel access to your mba-copilot repository.
   2. Leave every setting as it is and click **Deploy**.
-  3. The first build may end with an error: that's expected, because your site doesn't have your keys yet. Go back to VS Code and tell your agent you're done.
+  3. The first build may end with an error: that's expected, because your site doesn't have your keys yet. Go back to your agent and say you're done.
 - **What you check:** at vercel.com/dashboard, your **mba-copilot** project is listed.
 
 #### Stage 3: Your keys
@@ -115,7 +124,7 @@ Before your agent runs a command, its panel asks your permission. During setup t
   2. Paste your AI key into the **AI key** box and your Pinecone key into the **Pinecone key** box (see Step 3).
   3. In **Password for your site**, type the password you'll use to sign in to your copilot: at least 8 characters, and not one you use anywhere else.
   4. Click **Save and test my keys** and wait up to a minute. The page tests your keys, creates your Pinecone index and sends everything to your Vercel project.
-  5. When it says **All set**, close the tab and go back to VS Code. If a line shows ✗ instead, do what it says, then click **Save and test my keys** again (boxes you leave empty keep what you already saved).
+  5. When it says **All set**, close the tab and go back to your agent. If a line shows ✗ instead, do what it says, then click **Save and test my keys** again (boxes you leave empty keep what you already saved).
 - **What you check:** the key page said **All set**. (If you're curious: at app.pinecone.io, under **Database → Indexes**, the key page created an index named **mba-copilot**. That's where your documents' text will be stored.)
 
 #### Stage 4: File storage and access
@@ -129,13 +138,35 @@ Before your agent runs a command, its panel asks your permission. During setup t
 - **What your agent does:** checks every part of your setup and gives you your site's address (it ends in `.vercel.app`).
 - **What you do:**
   1. Open that address in your browser, type your site's password and click **Sign In**.
-  2. Start adding your documents: drag them onto the **Drag & drop files** box in the sidebar (or click the box and pick them), and wait until they finish uploading. Your copilot reads text only, so scanned pages give it nothing to work from (see the tips in Step 6).
+  2. Start adding your documents: drag them onto the **Drag & drop files** box in the sidebar (or click the box and pick them), and wait until they finish uploading. A file with many pictures and charts can take a minute or two (see the tips in Step 6).
   3. Type a question that one of your documents answers in the chat box and press **Enter**.
 - **What you check:** your copilot answers from your documents, and lists them under **Sources Used**.
 
-If you stop halfway, open the **mba-copilot** folder in VS Code later (**File → Open Recent**) and type *Set up my MBA Copilot* again. Your agent picks up where you left off.
+If you stop halfway, open the **mba-copilot** folder in your agent's app later and type *Set up my MBA Copilot* again. Your agent picks up where you left off.
 
 If something stops working later, tell your agent *my copilot isn't working*. It checks every part of your setup and tells you what to fix.
+
+### Set it up in your browser (instead of Steps 4 and 5)
+
+Nothing to install: everything happens on Vercel's website. Your copilot creates its own Pinecone index, so all you need from Pinecone is the key.
+
+1. **Import your fork.** Go to <a href="https://vercel.com/new" target="_blank">vercel.com/new</a>. Under **Import Git Repository**, find your fork and click **Import**. If it isn't listed, click **Adjust GitHub App Permissions** and give Vercel access to it. Leave the build settings as they are, and **don't click Deploy yet**.
+2. **Add five settings.** Open **Environment Variables** and add these, with the names exactly as written:
+
+   | Name | Value |
+   | --- | --- |
+   | `OPENAI_API_KEY` | Your AI key |
+   | `OPENAI_BASE_URL` | For the course's key: `https://genai-at-cbs.vercel.app/api/copilot/v1`. For your own OpenAI key: `https://api.openai.com/v1` |
+   | `PINECONE_API_KEY` | Your Pinecone key |
+   | `AUTH_PASSWORD` | The password for your site: at least 8 characters, and not one you use anywhere else |
+   | `AUTH_SECRET` | A long random text that protects sign-ins (at least 32 characters). The **Your AI key** tab on genai@cbs can make one |
+
+3. Click **Deploy** and wait a few minutes.
+4. **Add file storage** for files over 4 MB: in your project on Vercel, click **Storage → Create Storage → Blob**, choose **Private** access, and connect it to this project.
+5. **Redeploy,** because Vercel uses new settings only after that: **Deployments**, the **...** menu of the latest one, **Redeploy**.
+6. **Open your site** at the address on your project's page (it ends in `.vercel.app`) and sign in with your password. If a **Setup needs attention** banner appears, it names the setting to fix: correct it on Vercel, then redeploy. If Vercel asks visitors to log in before your copilot's own password page, you can turn that off under **Settings → Deployment Protection → Vercel Authentication**: your copilot has its own password.
+
+To change a key or the password later, change that setting on Vercel, then redeploy. Where this guide says *ask your agent*, that's what it means for you.
 
 ### Step 6: Use your copilot
 
@@ -144,7 +175,8 @@ If something stops working later, tell your agent *my copilot isn't working*. It
 
 Some tips:
 
-- **What to upload:** PDF, Word, PowerPoint, text, Markdown and CSV files. Your copilot reads text only, so scanned pages, and charts or tables saved as pictures, give it nothing to work from.
+- **What to upload:** PDF, Word, PowerPoint, text, Markdown and CSV files.
+- **Pictures and charts:** when you upload a file, the AI model looks at each PDF page that has a picture or chart, and at each large picture in a Word or PowerPoint file, and writes down what it shows. Your copilot searches those descriptions, marked *described by AI* under **Sources Used**. They can be wrong, above all exact numbers read from a chart, so check the page before you rely on one. PowerPoint charts are read from their own numbers. **Diagrams drawn with shapes in PowerPoint are not seen: save the deck as a PDF and upload that.** After an upload, your copilot lists what it couldn't read. Files you uploaded before your copilot could do this need to be uploaded again.
 - **Ask specific questions.** *What were the three options in the case, and the main risk of each?* gets a better answer than *Tell me about the case.*
 - **Choose what it searches.** Each document in the sidebar has a tick box, and so does each folder. Untick what you want left out, for example another course's folder; the chat box then shows what it will search (*Ask about 3 selected documents...*).
 - **Check the sources.** Under each answer, **Sources Used** lists the passages it read and how closely each matched your question. If it says no passage reached your **Minimum Relevance**, your documents may not cover the question.
@@ -157,7 +189,7 @@ Some tips:
 - They can ask questions, and each question uses your AI key's credit or allowance.
 - They see answers drawn from all of your documents, and they can upload and delete documents.
 
-Your documents are sent to outside services: their text goes to your AI provider and to Pinecone. Upload only what you're allowed to send there. Check your course's rules before uploading purchased cases or readings, and don't share a copilot that holds them with anyone outside the course.
+Your documents are sent to outside services: their text goes to your AI provider and to Pinecone, and pages or pictures with charts, photos and drawings go to your AI provider as images. Upload only what you're allowed to send there. Check your course's rules before uploading purchased cases or readings, and don't share a copilot that holds them with anyone outside the course.
 
 **To change your password:** ask your agent to *change my copilot's password*. It opens the key page for the new password, then rebuilds your site. This signs everyone out, you included: from then on, everyone needs the new password to sign in. To stop sharing your copilot, change the password.
 
@@ -210,7 +242,7 @@ Each idea comes with a request you can give your agent to start.
 - **Quiz me:** practice questions on what you're studying. *Add a "Quiz me" button that asks me five questions about the ticked documents and tells me what I got right.*
 - **Save a conversation** for your notes. *Add a button that downloads this conversation, with its sources, as a Markdown file.*
 - **A guest password** for classmates: they can ask questions, but they can't upload or delete your documents. *Add a second, guest password that can only ask questions.* This changes how sign-in works, so ask your agent to explain how it keeps the two passwords apart, and to test both.
-- **Read scanned PDFs.** Your copilot reads only text today. *When a PDF page has no text, have the AI model read the picture of the page.* This uses more of your AI allowance, and big scans take longer to upload.
+- **See the page behind an answer.** Your copilot keeps a description of each chart, not the picture. *Under Sources Used, show the page a passage comes from as a picture.* This needs a place to store the pages.
 - **Test your copilot,** the way companies check an AI system before relying on it. *Help me write ten questions whose answers I know from my documents, then compare how different Settings change the answers.*
 
 ---
@@ -229,7 +261,7 @@ The [Quick Start](#quick-start-for-students) above is written for **students** f
    ```
 3. **Set up local development** — follow [Local Development](#local-development) below to install Node + uv (Windows or macOS), enter your keys with `npm run keys`, and run `npm run dev:all` to verify everything works locally.
 4. **Customize** as needed — see [Customization](#customization) for the AI model, system prompt, RAG settings, and colors.
-5. **Deploy your own copy** — open your clone in VS Code and tell your agent *Set up my MBA Copilot*, as in the student [Quick Start](#quick-start-for-students).
+5. **Deploy your own copy** — open your clone in your agent's app and tell your agent *Set up my MBA Copilot*, as in the student [Quick Start](#quick-start-for-students).
 6. **Distribute** — change the fork link in this README's Quick Start to your repository, then share its URL with students; they fork yours and follow the Quick Start.
 
 ### Optional: set your course's defaults
@@ -342,7 +374,7 @@ In development the Next.js `/api/backend/*` route verifies the session and forwa
 | `OPENAI_API_KEY`   | Yes      | Your OpenAI API key (from OpenAI or instructor)                                              |
 | `OPENAI_BASE_URL`  | Yes      | OpenAI endpoint: `https://api.openai.com/v1` or `https://genai-at-cbs.vercel.app/api/copilot/v1` (the course's key) |
 | `PINECONE_API_KEY` | Yes      | Your Pinecone API key                                                                        |
-| `PINECONE_INDEX`   | No       | Index name (default: `mba-copilot`; `npm run keys` creates it)                               |
+| `PINECONE_INDEX`   | No       | Index name (default: `mba-copilot`; created if it doesn't exist)                             |
 
 ---
 
@@ -467,8 +499,8 @@ npm run setup
 
 **Pinecone errors**
 
-- **Dimension mismatch** — the index must be exactly **1024** dimensions to match `text-embedding-3-large`. Delete the index in the Pinecone console, then ask your agent to run `npm run keys` again: it creates a correct one.
-- **Index not found** — `PINECONE_INDEX` must match the index name exactly (case-sensitive); `npm run keys` creates `mba-copilot` if it's missing.
+- **Dimension mismatch** — the index must be exactly **1024** dimensions to match `text-embedding-3-large`. Set `PINECONE_INDEX` on Vercel to a new name, such as `my-copilot`, and redeploy: your copilot creates a correct one. An index made in Pinecone's own form is usually the wrong kind, because Pinecone suggests one that makes its own embeddings.
+- **Index not found** — `PINECONE_INDEX` is the index's name; your copilot (or `npm run keys`) creates it if it's missing. If that failed, the banner says why.
 - **Invalid API key** — create a new key in the Pinecone console, then ask your agent to *change my Pinecone key*: it opens the key page.
 
 **Upload fails**
