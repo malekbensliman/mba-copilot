@@ -37,14 +37,14 @@ Go to the [MBA Copilot repository](https://github.com/malekbensliman/mba-copilot
 
 ### Step 3: Get your keys (5 minutes)
 
-You'll paste two keys into the key page in Step 5. OpenAI and Pinecone show a new key only once, so save each one somewhere private as soon as you copy it, such as your password manager. If you lose one, make a new one.
+You'll paste two keys into the key page in Step 5. The course, OpenAI and Pinecone show a new key only once, so save each one somewhere private as soon as you copy it, such as your password manager. If you lose one, make a new one.
 
 **Important:** your keys never go into your agent's chat. During setup, a page on your own computer opens for them, and it's the only place you type them. If you paste a key into the chat by mistake, create a new key on that site, delete the old one, and enter the new one in the key page.
 
 **Your AI key.** You have two options:
 
-- **Option A — Columbia Business School's endpoint (recommended for students):** get your key at <a href="https://cbsai.business.columbia.edu" target="_blank">cbsai.business.columbia.edu</a>.
-- **Option B — your own OpenAI account:** go to <a href="https://platform.openai.com/api-keys" target="_blank">platform.openai.com</a>, sign in, click **Create new secret key**, then copy the key and save it. You'll be charged based on usage (~$1–5/semester).
+- **Option A — the course's key (the course pays):** sign in on <a href="https://genai-at-cbs.vercel.app/mba-copilot" target="_blank">genai@cbs</a>, open **Your AI key** and click **Get my key**. It has a spending limit and an end date, both shown on that page. **To use your copilot after that, you'll need your own OpenAI key (Option B).** Your questions and your documents' text pass through the genai@cbs server, which doesn't store them.
+- **Option B — your own OpenAI account,** from the start or when the course's key runs out: go to <a href="https://platform.openai.com/api-keys" target="_blank">platform.openai.com</a>, sign in, click **Create new secret key**, then copy the key and save it. You'll be charged based on usage (~$1–5/semester).
 
 A Claude (Anthropic) API key won't work: besides writing answers, your copilot uses its AI key to search your documents, with a kind of model Anthropic doesn't offer.
 
@@ -111,7 +111,7 @@ Before your agent runs a command, its panel asks your permission. During setup t
 
 - **What your agent does:** opens the key page: a new tab in your web browser, titled **Your MBA Copilot keys**. This page comes from your own computer (its address starts with `http://127.0.0.1`), not from a website, and it's the only place you ever type your keys.
 - **What you do:** on the key page,
-  1. Under **Where does your AI key come from?**, pick **Columbia (CBS) key** or **My own OpenAI key**.
+  1. Under **Where does your AI key come from?**, pick **The course's key** or **My own OpenAI key**.
   2. Paste your AI key into the **AI key** box and your Pinecone key into the **Pinecone key** box (see Step 3).
   3. In **Password for your site**, type the password you'll use to sign in to your copilot: at least 8 characters, and not one you use anywhere else.
   4. Click **Save and test my keys** and wait up to a minute. The page tests your keys, creates your Pinecone index and sends everything to your Vercel project.
@@ -160,6 +160,8 @@ Some tips:
 Your documents are sent to outside services: their text goes to your AI provider and to Pinecone. Upload only what you're allowed to send there. Check your course's rules before uploading purchased cases or readings, and don't share a copilot that holds them with anyone outside the course.
 
 **To change your password:** ask your agent to *change my copilot's password*. It opens the key page for the new password, then rebuilds your site. This signs everyone out, you included: from then on, everyone needs the new password to sign in. To stop sharing your copilot, change the password.
+
+**To switch to your own OpenAI key** (you'll have to when the course's key is used up or has ended): make a key at <a href="https://platform.openai.com/api-keys" target="_blank">platform.openai.com</a>, then ask your agent to *change my copilot's AI key*. On the key page, pick **My own OpenAI key** and paste it. Your documents stay: no need to upload them again.
 
 ### Step 8: Making Updates (Auto-Deploy)
 
@@ -232,7 +234,7 @@ The [Quick Start](#quick-start-for-students) above is written for **students** f
 
 ### Optional: set your course's defaults
 
-`npm run keys` builds each student's `.env` from `.env.example`, so set course-wide defaults there in your fork: for example `OPENAI_BASE_URL` for your school's OpenAI-compatible endpoint (Columbia's `cbsai.business.columbia.edu` is the default), with a comment saying where students get their key.
+`npm run keys` builds each student's `.env` from `.env.example`, so set course-wide defaults there in your fork: for example `OPENAI_BASE_URL` for your school's OpenAI-compatible endpoint (genai@cbs, `genai-at-cbs.vercel.app/api/copilot/v1`, is the default), with a comment saying where students get their key.
 
 > ⚠️ **Never put an `AUTH_SECRET` in a shared file.** `npm run keys` generates a separate one for every student. A shared secret would let anyone who has it forge a session cookie on another student's deployment and bypass `AUTH_PASSWORD`.
 
@@ -338,7 +340,7 @@ In development the Next.js `/api/backend/*` route verifies the session and forwa
 | `AUTH_SECRET`      | Yes      | Server-side key that signs login sessions. `npm run keys` generates it; by hand: `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"` |
 | `AUTH_PASSWORD`    | Yes      | Password for accessing the app                                                               |
 | `OPENAI_API_KEY`   | Yes      | Your OpenAI API key (from OpenAI or instructor)                                              |
-| `OPENAI_BASE_URL`  | Yes      | OpenAI endpoint: `https://api.openai.com/v1` or `https://cbsai.business.columbia.edu/api/v1` |
+| `OPENAI_BASE_URL`  | Yes      | OpenAI endpoint: `https://api.openai.com/v1` or `https://genai-at-cbs.vercel.app/api/copilot/v1` (the course's key) |
 | `PINECONE_API_KEY` | Yes      | Your Pinecone API key                                                                        |
 | `PINECONE_INDEX`   | No       | Index name (default: `mba-copilot`; `npm run keys` creates it)                               |
 
@@ -386,7 +388,7 @@ You can make any of these changes yourself, or ask your agent to (for example: *
 Anyone using the copilot can change these in its **Settings** panel; their choices are saved in that browser only. Everyone starts from `DEFAULT_SETTINGS` in `app/types.ts`:
 
 ```typescript
-chat_model: 'gpt-4o-mini',  // Model for answers; AVAILABLE_MODELS lists the choices
+chat_model: 'gpt-6-luna',   // Model for answers; AVAILABLE_MODELS lists the choices
 top_k: 8,                   // Passages the AI reads per question ("Passages to Use")
 min_score: 0.3,             // Relevance a passage needs ("Minimum Relevance")
 ```
@@ -512,11 +514,11 @@ npm run setup
 | Service         | Free Tier                   | Typical Usage |
 | --------------- | --------------------------- | ------------- |
 | **Pinecone**    | 2GB storage, 1M reads/month | $0            |
-| **OpenAI**      | Pay-as-you-go               | $1-5/semester |
+| **OpenAI**      | The course's key, then pay-as-you-go | $1-5/semester |
 | **Vercel**      | Hobby plan free             | $0            |
 | **Vercel Blob** | 500MB storage               | $0\*          |
 
-**Total estimated cost:** $1-5/semester (OpenAI usage only)
+**Total estimated cost:** $0 with the course's key, then $1-5/semester (OpenAI usage only)
 
 **\*Vercel Blob:** Upload parts go to a **private** Blob store and are deleted right after the file is processed — well within the free 500 MB tier. Only the text embeddings persist (in Pinecone).
 

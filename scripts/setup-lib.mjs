@@ -7,13 +7,13 @@ import { planEnvPush, REQUIRED_ENV_NAMES } from './env-push-lib.mjs';
 
 /** The two places students get an AI key, and the API each one serves. */
 export const BASE_URLS = {
-  cbs: 'https://cbsai.business.columbia.edu/api/v1',
+  course: 'https://genai-at-cbs.vercel.app/api/copilot/v1',
   openai: 'https://api.openai.com/v1',
 };
 
 /** Where to get each key, for the page's links and the fix lines. */
 export const KEY_SOURCES = {
-  cbs: 'https://cbsai.business.columbia.edu',
+  course: 'https://genai-at-cbs.vercel.app/mba-copilot',
   openai: 'https://platform.openai.com/api-keys',
   pinecone: 'https://app.pinecone.io (API keys → + API key)',
 };
@@ -24,6 +24,8 @@ export const KEY_SOURCES = {
  * Anthropic offers no embedding model.
  */
 const CLAUDE_KEY_PREFIX = 'sk-ant-';
+/** The course's copilot keys start with this. */
+const COURSE_KEY_PREFIX = 'cp_';
 
 export const INDEX_DIMENSION = 1024;
 export const INDEX_METRIC = 'cosine';
@@ -119,6 +121,17 @@ function placeholderValues(exampleText) {
   return new Set(Object.values(parseEnv(exampleText)));
 }
 
+/** The key doesn't match the place picked for it, or undefined when it does (or the box is empty). */
+function wrongChoice(provider, key) {
+  if (key === '') return undefined;
+  const isCourseKey = key.startsWith(COURSE_KEY_PREFIX);
+  if (provider === 'course' && !isCourseKey) {
+    return `The course's key starts with "${COURSE_KEY_PREFIX}". Get it at ${KEY_SOURCES.course}, under "Your AI key", or pick "My own OpenAI key" above.`;
+  }
+  if (provider === 'openai' && isCourseKey) return 'That\'s the course\'s key. Pick "The course\'s key" above, or paste your own OpenAI key.';
+  return undefined;
+}
+
 /**
  * Check what the student typed on the key page. A field may be left blank when
  * its value is already saved. Returns plain-English messages keyed by field.
@@ -150,8 +163,9 @@ export function validateForm(form, saved, exampleText = '') {
   const aiError =
     keyError(form.aiKey ?? '', 'OPENAI_API_KEY', 'AI key') ??
     ((form.aiKey ?? '').trim().startsWith(CLAUDE_KEY_PREFIX)
-      ? "That's a Claude (Anthropic) key. Your copilot needs a CBS or OpenAI key: it also uses its AI key to search your documents, with a model Anthropic doesn't offer."
-      : undefined);
+      ? "That's a Claude (Anthropic) key. Your copilot needs the course's key or an OpenAI key: it also uses its AI key to search your documents, with a model Anthropic doesn't offer."
+      : undefined) ??
+    wrongChoice(form.provider, (form.aiKey ?? '').trim());
   if (aiError) errors.aiKey = aiError;
   const pineconeError = keyError(form.pineconeKey ?? '', 'PINECONE_API_KEY', 'Pinecone key');
   if (pineconeError) errors.pineconeKey = pineconeError;
@@ -322,11 +336,11 @@ export async function ensureIndex(apiKey, name, options = {}) {
 export async function checkAiKey(baseUrl, apiKey, options = {}) {
   const doFetch = options.fetch ?? fetch;
   // OpenAI shows a key only once, so a refused OpenAI key comes from the
-  // student's saved copy or a new key; a CBS key can be copied again.
+  // student's saved copy or a new key. So does the course, where a new key turns off the old one.
   const again =
     baseUrl === BASE_URLS.openai
       ? `Paste it again from where you saved it, or make a new one at ${KEY_SOURCES.openai}`
-      : `Copy it again from ${KEY_SOURCES.cbs}`;
+      : `Paste it again from where you saved it, or make a new one at ${KEY_SOURCES.course}, under "Your AI key"`;
   let response;
   try {
     response = await doFetch(`${baseUrl.replace(/\/+$/, '')}/models`, {
@@ -344,6 +358,12 @@ export async function checkAiKey(baseUrl, apiKey, options = {}) {
     return {
       ok: false,
       problem: `The AI service refused the key. ${again}, and check you picked the right kind of key.`,
+    };
+  }
+  if (response.status === 402) {
+    return {
+      ok: false,
+      problem: `The course's key is used up or has ended. To keep using your copilot, choose "My own OpenAI key" and paste a key from ${KEY_SOURCES.openai}.`,
     };
   }
   return { ok: false, problem: `The AI service answered HTTP ${response.status}. Try again in a minute.` };

@@ -100,7 +100,7 @@ class Config:
     OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY")
     OPENAI_BASE_URL = os.environ.get("OPENAI_BASE_URL", "https://api.openai.com/v1")
     EMBEDDING_MODEL = "text-embedding-3-large"
-    CHAT_MODEL = "gpt-4o-mini"
+    CHAT_MODEL = "gpt-6-luna"
     EMBEDDING_DIMENSIONS = 1024
     # Max concurrent embedding requests (high concurrency trips the CBS endpoint's
     # Cloudflare rate limiting on large documents).
@@ -682,6 +682,19 @@ def generate_document_id() -> str:
 # =============================================================================
 
 
+KEY_RAN_OUT = (
+    "The course's AI key is used up or has ended. To keep using your copilot, switch to your own "
+    "OpenAI key: ask your agent to change your copilot's AI key."
+)
+
+
+def key_ran_out(error: Exception) -> bool:
+    """Whether the course's key refused a request because its limit or end date was reached."""
+    from openai import APIStatusError
+
+    return isinstance(error, APIStatusError) and error.status_code == 402
+
+
 def generate_embedding(text: str) -> list[float]:
     """Generate embedding for a single text string."""
     client = get_openai()
@@ -1023,7 +1036,9 @@ def generate_answer(
         model=chat_model or config.CHAT_MODEL,
         messages=cast("list[ChatCompletionMessageParam]", messages),
         temperature=0.3,  # Low: answers should stay close to the documents.
-        max_tokens=1000,
+        max_completion_tokens=1000,
+        # No hidden reasoning: quick answers, and GPT-6 takes a temperature only this way.
+        reasoning_effort="none",
     )
     return response.choices[0].message.content or ""
 
@@ -1036,7 +1051,7 @@ def generate_answer(
 class ChatSettings(BaseModel):
     """One question's settings, from the app's Settings panel (defaults: app/types.ts)."""
 
-    chat_model: str = "gpt-4o-mini"
+    chat_model: str = "gpt-6-luna"
     top_k: int = 8  # How many passages the model reads (Settings: "Passages to Use")
     min_score: float = 0.3  # Relevance a passage needs (Settings: "Minimum Relevance")
     system_prompt: str = DEFAULT_SYSTEM_PROMPT
@@ -1129,6 +1144,8 @@ async def chat(request: ChatRequest) -> ChatResponse:
         raise
     except Exception as e:
         logger.exception("Error generating chat response")
+        if key_ran_out(e):
+            raise HTTPException(status_code=402, detail=KEY_RAN_OUT) from e
         raise HTTPException(status_code=500, detail="Failed to generate a response.") from e
 
 
@@ -1480,6 +1497,8 @@ async def embed_batch(request: dict[str, Any]) -> dict[str, Any]:
         raise
     except Exception as e:
         logger.exception("Error embedding batch")
+        if key_ran_out(e):
+            raise HTTPException(status_code=402, detail=KEY_RAN_OUT) from e
         raise HTTPException(status_code=500, detail="Failed to embed the batch.") from e
 
 

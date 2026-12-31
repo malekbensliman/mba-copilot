@@ -83,7 +83,7 @@ export interface ChatSettings {
 }
 
 export const DEFAULT_SETTINGS: ChatSettings = {
-  chat_model: 'gpt-4o-mini',
+  chat_model: 'gpt-6-luna',
   top_k: 8,
   min_score: 0.3,
   // Identical to DEFAULT_SYSTEM_PROMPT in serverless/backend/index.py (a test checks).
@@ -110,6 +110,5 @@ When you answer:
 };
 
 export const AVAILABLE_MODELS = [
-  { value: 'gpt-4o-mini', label: 'GPT-4o Mini (Fast, affordable)' },
-  { value: 'gpt-4o', label: 'GPT-4o (Most capable)' },
+  { value: 'gpt-6-luna', label: 'GPT-6 Luna (Fast, affordable)' },
 ];

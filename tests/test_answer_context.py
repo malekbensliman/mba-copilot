@@ -206,4 +206,5 @@ def test_answers_use_a_low_temperature_and_the_built_messages():
         assert backend.generate_answer("q", [_chunk(1, 0.9)]) == "ok"
 
     assert create.call_args.kwargs["temperature"] <= 0.3
+    assert create.call_args.kwargs["reasoning_effort"] == "none"  # GPT-6 refuses a temperature otherwise
     assert create.call_args.kwargs["messages"] == backend.build_messages("q", [_chunk(1, 0.9)])

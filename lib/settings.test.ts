@@ -30,9 +30,10 @@ test('a prompt the student wrote is kept', () => {
 
 test('a saved model the app no longer offers falls back to the default model', () => {
   assert.equal(read(JSON.stringify({ chat_model: 'gpt-3.5-turbo' })).chat_model, DEFAULT_SETTINGS.chat_model);
-  const other = MODELS.find((model) => model !== DEFAULT_SETTINGS.chat_model);
-  assert.ok(other, 'the app offers more than one model');
-  assert.equal(read(JSON.stringify({ chat_model: other })).chat_model, other);
+  // Retired by OpenAI on January 14, 2027: a browser that saved one moves to the new default.
+  assert.equal(read(JSON.stringify({ chat_model: 'gpt-4o' })).chat_model, DEFAULT_SETTINGS.chat_model);
+  const more = readStoredSettings(JSON.stringify({ chat_model: 'another' }), DEFAULT_SETTINGS, [...MODELS, 'another']);
+  assert.equal(more.chat_model, 'another');
 });
 
 test('broken or wrongly typed saved settings fall back to the defaults', () => {

@@ -101,7 +101,7 @@ async function checkLocal() {
   }
 
   if (values.OPENAI_API_KEY && !unfilled.includes('OPENAI_API_KEY')) {
-    const ai = await checkAiKey(values.OPENAI_BASE_URL ?? BASE_URLS.cbs, values.OPENAI_API_KEY);
+    const ai = await checkAiKey(values.OPENAI_BASE_URL ?? BASE_URLS.course, values.OPENAI_API_KEY);
     if (ai.ok) ok('Your AI key works');
     else fail('Your AI key works', `${ai.problem} Then run "npm run keys" to save the new key.`);
   } else {

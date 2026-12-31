@@ -157,9 +157,7 @@ export default function Home() {
   const tokenStats = useMemo(() => {
     // Token counting with model context limits
     const MODEL_CONTEXT_LIMITS: Record<string, number> = {
-      'gpt-4o-mini': 128000,
-      'gpt-4o': 128000,
-      'gpt-3.5-turbo': 16385,
+      'gpt-6-luna': 1050000,
     };
 
     try {

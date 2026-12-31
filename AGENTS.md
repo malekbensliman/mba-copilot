@@ -6,8 +6,8 @@ Instructions for the coding agent (Claude Code, Codex) working in this repositor
 
 MBA Copilot is a personal AI study assistant: a student uploads course documents (PDF, Word,
 PowerPoint, text) and chats with them. Every student runs their own copy. They fork this repo on
-GitHub, put the fork on Vercel (a website host), and use their own keys: an AI key (Columbia's
-CBS AI endpoint, or OpenAI; not Anthropic, which offers no embedding model) and a Pinecone key
+GitHub, put the fork on Vercel (a website host), and use their own keys: an AI key (the
+course's, from genai@cbs, or OpenAI's; not Anthropic, which offers no embedding model) and a Pinecone key
 (the database that stores their documents' text).
 Built for Columbia Business School's "Generative AI for Business" course.
 
@@ -143,7 +143,7 @@ edits).
   (chunking, embeddings, Pinecone ops, RAG, routes).
 - **Vector DB:** Pinecone **serverless**, index dimension **1024**, cosine
   (matches OpenAI `text-embedding-3-large` requested at 1024 dims).
-- **LLM/embeddings:** OpenAI, or CBS's OpenAI-compatible endpoint via `OPENAI_BASE_URL`.
+- **LLM/embeddings:** OpenAI, directly or through the course's genai@cbs server, via `OPENAI_BASE_URL`.
 - **Hosting:** Vercel — Next on `@vercel/next`, Python on `@vercel/python`.
   `vercel.json` routes `/backend/*` to the Python function. `proxy.ts` is Next 16's
   renamed middleware (formerly `middleware.ts`).

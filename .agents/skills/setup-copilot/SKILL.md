@@ -119,12 +119,15 @@ Goal: a Vercel project built from the student's fork, linked to this folder.
 
 Goal: the student's keys saved on their computer and on Vercel, and their Pinecone index created.
 
-1. Tell the student what to have ready (README Step 3). OpenAI and Pinecone show a key only
+1. Tell the student what to have ready (README Step 3). The course, OpenAI and Pinecone show a key only
    once, so the student uses the copy they saved, or makes a new key:
-   - **AI key.** Columbia students: sign in at https://cbsai.business.columbia.edu and copy
-     their key. Otherwise: their saved OpenAI key, or a new one at
+   - **AI key.** They choose. **The course's key**, which the course pays for: sign in at
+     https://genai-at-cbs.vercel.app/mba-copilot → **Your AI key** → **Get my key**. Or
+     **their own OpenAI key**: the one they saved, or a new one at
      https://platform.openai.com/api-keys → **Create new secret key** (pay-as-you-go, about
-     $1–5 a semester). A Claude (Anthropic) API key won't work: besides writing answers, the
+     $1–5 a semester). Tell them before they choose: the course's key has a spending limit and
+     an end date, both shown on that page, and to use their copilot after that they'll need
+     their own OpenAI key. They can switch then (see "Changing a key or the password"). A Claude (Anthropic) API key won't work: besides writing answers, the
      copilot uses its AI key to make the embeddings that search the documents, and Anthropic
      offers no embedding model. The key page says so if they paste one.
    - **Pinecone key.** The key Pinecone showed them when they signed up (README Step 1), if they
@@ -202,6 +205,11 @@ Run `npm run keys` (boxes they leave empty keep their saved values), then
 `npx vercel deploy --prod --yes`: Vercel uses new values only after a rebuild. A new password
 signs everyone out once the rebuild is live, the student included: everyone then signs in with
 the new one. To stop sharing their copilot, a student changes the password.
+
+**When the course's key runs out** (the copilot says so, or a check answers that it is used up or
+has ended), or when a student prefers their own OpenAI key: they make one at
+https://platform.openai.com/api-keys, run through the steps above, pick **My own OpenAI key** on the
+page and paste it in the **AI key** box. Their documents stay in Pinecone: nothing to upload again.
 
 ## If something fails
 

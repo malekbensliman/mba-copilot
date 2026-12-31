@@ -154,7 +154,7 @@ async function save(form) {
 function page(nonce) {
   const envText = readEnv();
   const saved = savedNames(envText, exampleText);
-  const provider = parseEnv(envText).OPENAI_BASE_URL === BASE_URLS.openai ? 'openai' : 'cbs';
+  const provider = parseEnv(envText).OPENAI_BASE_URL === BASE_URLS.openai ? 'openai' : 'course';
   const savedNote = (name) =>
     saved.includes(name) ? '<span class="saved">Already saved. Leave blank to keep it.</span>' : '';
   const field = (id, name, label, hint) => `
@@ -213,8 +213,9 @@ function page(nonce) {
   <form id="keys" novalidate>
     <fieldset>
       <legend>Where does your AI key come from?</legend>
-      <label class="choice"><input type="radio" name="provider" value="cbs" ${provider === 'cbs' ? 'checked' : ''}> Columbia (CBS) key — get it at <a href="${KEY_SOURCES.cbs}" target="_blank" rel="noopener">cbsai.business.columbia.edu</a></label>
+      <label class="choice"><input type="radio" name="provider" value="course" ${provider === 'course' ? 'checked' : ''}> The course's key — get it on <a href="${KEY_SOURCES.course}" target="_blank" rel="noopener">genai@cbs</a>, under <strong>Your AI key</strong></label>
       <label class="choice"><input type="radio" name="provider" value="openai" ${provider === 'openai' ? 'checked' : ''}> My own OpenAI key — get it at <a href="${KEY_SOURCES.openai}" target="_blank" rel="noopener">platform.openai.com/api-keys</a></label>
+      <p class="hint">The course's key has a spending limit and an end date, both shown on genai@cbs. To use your copilot after that, come back here with your own OpenAI key.</p>
       <p class="error" id="provider-error" role="alert"></p>
     </fieldset>
     ${field('aiKey', 'OPENAI_API_KEY', 'AI key', 'Copy it from the site you picked above, or from where you saved it.')}
