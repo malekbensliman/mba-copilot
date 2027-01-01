@@ -1,4 +1,4 @@
-"""Tests for the report of pictures and charts an upload holds, which the copilot can't read."""
+"""Tests for finding the pictures and charts an upload holds."""
 
 from __future__ import annotations
 
@@ -132,12 +132,12 @@ def _deck() -> bytes:
 
 
 def test_pptx_reports_pictures_and_charts_by_slide_including_groups() -> None:
-    """Pictures (also inside groups) and charts are found on their slides; an icon isn't."""
+    """Pictures are found, also inside groups; an icon isn't, nor a chart read as numbers."""
     unread = backend._pptx_unread_visuals(_deck())
 
     assert unread["unit"] == "slide"
     assert unread["pictures"] == [1, 2]
-    assert unread["charts"] == [1]
+    assert unread["charts"] == []
     assert unread["charts_are_guesses"] is False
 
 
@@ -173,7 +173,7 @@ def test_find_unread_visuals_picks_the_reader_and_rewinds_the_file() -> None:
     unread = backend.find_unread_visuals(upload)
 
     assert unread is not None
-    assert unread["charts"] == [1]
+    assert unread["pictures"] == [1, 2]
     assert upload.file.tell() == 0
 
 
@@ -193,9 +193,14 @@ def _photo_only_files() -> list[_Upload]:
 def test_a_file_with_only_a_photo_says_what_it_holds(
     upload: _Upload, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The upload is refused, and the message names the picture instead of a bare 'no content'."""
+    """If the photo can't be read, the upload is refused, and the message names the picture instead of a bare 'no content'."""
     monkeypatch.setattr(backend.config, "OPENAI_API_KEY", "sk-test")
     monkeypatch.setattr(backend.config, "PINECONE_API_KEY", "pc-test")
+
+    async def fails(*_: object) -> str:
+        raise ValueError
+
+    monkeypatch.setattr(backend, "_describe_visual", fails)
 
     with pytest.raises(HTTPException) as refused:
         asyncio.run(backend._extract_and_dedupe(upload, upload.filename))

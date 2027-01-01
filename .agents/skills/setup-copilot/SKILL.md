@@ -6,8 +6,8 @@ description: Set up, finish setting up, or repair a student's MBA Copilot — fr
 # Set up an MBA Copilot
 
 You're helping a student who is probably **not technical** put their own MBA Copilot online.
-They forked this repo on GitHub, cloned their fork to this folder and opened it in VS Code, where
-you run as their Claude Code or Codex extension. By the end, their copilot runs on Vercel at their
+They forked this repo on GitHub and cloned their fork to this folder, where you run as their coding
+agent (Claude Code or Codex, in the desktop app, a terminal or VS Code). By the end, their copilot runs on Vercel at their
 own web address, with their own keys.
 
 ## How to run this
@@ -24,11 +24,16 @@ own web address, with their own keys.
 - Before each step, say in one sentence what you're doing and why. Report results in plain
   words; don't show commands or code unless they ask. If they ask what you ran or why, show the
   exact command and explain it: checking your work is part of the course.
-- Before your first command, tell the student that your panel will ask their permission before
+- Before your first command, tell the student that you'll ask their permission before
   each command, and give them the rule: during setup that's normal, so allow it when it matches
   what you just said you'd do; say no and ask you to explain if a request mentions deleting
   something or doesn't match.
 - When they need to click something in a browser, say exactly where, using the words on screen.
+- **If your app has a browser you can open and look at** (a browser panel built into the app, or
+  browser tools), offer it the first time the student has to work on a website: you open the
+  page there, so you both see the same screen. They sign in and type any key themselves; you never
+  type a password or a key. If they'd rather use their own browser, or your app has none, ask
+  them to describe the page or paste a screenshot that shows no key.
 - Ask before installing anything. If their computer asks for their computer password (for
   example the Node installer on a Mac), they type it into the computer's own window — never into
   the chat.
@@ -75,9 +80,9 @@ Goal: Node, Git, this project's packages, and a Vercel sign-in.
      through it.
    - Windows: `winget install OpenJS.NodeJS.LTS`.
 
-   If `node` still isn't found after installing, VS Code has to restart to see it: ask the
-   student to quit VS Code completely (Mac: **Code → Quit Visual Studio Code**; Windows: close
-   its window), open it again on this folder, and say "continue setup".
+   If `node` still isn't found after installing, the app you run in has to restart to see it: ask
+   the student to quit that app completely, open it again on this folder, and say "continue
+   setup".
 2. Check `git --version`. If Git is missing:
    - Mac: running `git --version` opens Apple's "install developer tools" window. Ask the
      student to click **Install** and wait for it to finish (5–10 minutes), then check again.
@@ -89,8 +94,8 @@ Goal: Node, Git, this project's packages, and a Vercel sign-in.
 6. **Claude Code only, optional: the Vercel plugin.** `.claude/settings.json` lists it, but
    listing doesn't install it. Setup works fine without it; it helps later (deploy status,
    logs). Offer to install it: `claude plugin install vercel@claude-plugins-official --scope project`,
-   then start a new conversation. If the `claude` command isn't found (the VS Code extension
-   doesn't always put it on the computer's PATH), skip this step. Codex: skip this step.
+   then start a new conversation. If the `claude` command isn't found (it isn't always on
+   the computer's PATH), skip this step. Codex: skip this step.
 
 **Pause.** Tell the student their Vercel username and ask: is that the account you just signed
 in to? Wait for "continue".
@@ -119,12 +124,15 @@ Goal: a Vercel project built from the student's fork, linked to this folder.
 
 Goal: the student's keys saved on their computer and on Vercel, and their Pinecone index created.
 
-1. Tell the student what to have ready (README Step 3). OpenAI and Pinecone show a key only
+1. Tell the student what to have ready (README Step 3). The course, OpenAI and Pinecone show a key only
    once, so the student uses the copy they saved, or makes a new key:
-   - **AI key.** Columbia students: sign in at https://cbsai.business.columbia.edu and copy
-     their key. Otherwise: their saved OpenAI key, or a new one at
+   - **AI key.** They choose. **The course's key**, which the course pays for: sign in at
+     https://genai-at-cbs.vercel.app/mba-copilot → **Your AI key** → **Get my key**. Or
+     **their own OpenAI key**: the one they saved, or a new one at
      https://platform.openai.com/api-keys → **Create new secret key** (pay-as-you-go, about
-     $1–5 a semester). A Claude (Anthropic) API key won't work: besides writing answers, the
+     $1–5 a semester). Tell them before they choose: the course's key has a spending limit and
+     an end date, both shown on that page, and to use their copilot after that they'll need
+     their own OpenAI key. They can switch then (see "Changing a key or the password"). A Claude (Anthropic) API key won't work: besides writing answers, the
      copilot uses its AI key to make the embeddings that search the documents, and Anthropic
      offers no embedding model. The key page says so if they paste one.
    - **Pinecone key.** The key Pinecone showed them when they signed up (README Step 1), if they
@@ -181,8 +189,9 @@ for "continue".
    again.
 2. Give the student their site's address (from the deploy, or the doctor). Ask them to open it,
    sign in with their password, start adding their documents, and ask a question that one of
-   them answers. The copilot reads text only, with no OCR: scanned pages, and charts or tables
-   saved as pictures, give it nothing to work from.
+   them answers. Pictures, charts and scanned pages are described by the AI model at upload, so a
+   file full of them takes a minute or two, and exact numbers read from a chart should be checked.
+   Diagrams drawn with shapes in PowerPoint aren't seen: they save the deck as a PDF first.
 
 **Pause.** Ask: did your copilot answer from your documents, and list them under **Sources
 Used**?
@@ -195,6 +204,8 @@ If yes, congratulate them, then tell them:
 - Course updates: on GitHub, open their fork, click **Sync fork**, then **Update branch**;
   Vercel rebuilds the site by itself.
 - To change a key or the password later, ask you (see below).
+- If they set this up for a course assignment, the running copilot may not be all of it: they go
+  back to the assignment, or to their course's AI coach, for what to do and hand in next.
 
 ## Changing a key or the password
 
@@ -202,6 +213,11 @@ Run `npm run keys` (boxes they leave empty keep their saved values), then
 `npx vercel deploy --prod --yes`: Vercel uses new values only after a rebuild. A new password
 signs everyone out once the rebuild is live, the student included: everyone then signs in with
 the new one. To stop sharing their copilot, a student changes the password.
+
+**When the course's key runs out** (the copilot says so, or a check answers that it is used up or
+has ended), or when a student prefers their own OpenAI key: they make one at
+https://platform.openai.com/api-keys, run through the steps above, pick **My own OpenAI key** on the
+page and paste it in the **AI key** box. Their documents stay in Pinecone: nothing to upload again.
 
 ## If something fails
 

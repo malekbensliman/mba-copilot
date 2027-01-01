@@ -23,7 +23,7 @@ const EXAMPLE = [
   'AUTH_SECRET=your-random-secret-here',
   'AUTH_PASSWORD=your-secure-password-here',
   'OPENAI_API_KEY=your-instructor-provided-key',
-  'OPENAI_BASE_URL=https://cbsai.business.columbia.edu/api/v1',
+  'OPENAI_BASE_URL=https://genai-at-cbs.vercel.app/api/copilot/v1',
   '# OPENAI_API_KEY=sk-xxxxxxxxxxxx',
   'PINECONE_API_KEY=xxxxxxxxxxxx',
   'PINECONE_INDEX=mba-copilot',
@@ -87,7 +87,7 @@ test('needsAuthSecret is true when missing or still the placeholder', () => {
 });
 
 test('validateForm needs every key the first time and accepts blanks once saved', () => {
-  const blank = { provider: 'cbs', aiKey: '', pineconeKey: '', password: '' };
+  const blank = { provider: 'course', aiKey: '', pineconeKey: '', password: '' };
   const first = validateForm(blank, []);
   assert.deepEqual(Object.keys(first).sort(), ['aiKey', 'password', 'pineconeKey']);
   const saved = ['OPENAI_API_KEY', 'PINECONE_API_KEY', 'AUTH_PASSWORD'];
@@ -103,11 +103,11 @@ test('validateForm rejects pasted whitespace, short passwords, quotes and unknow
   assert.ok(errors.aiKey);
   assert.equal(errors.pineconeKey, undefined);
   assert.ok(errors.password);
-  assert.ok(validateForm({ provider: 'cbs', aiKey: '', pineconeKey: '', password: 'has"quote' }, [
+  assert.ok(validateForm({ provider: 'course', aiKey: '', pineconeKey: '', password: 'has"quote' }, [
     'OPENAI_API_KEY',
     'PINECONE_API_KEY',
   ]).password);
-  assert.ok(validateForm({ provider: 'cbs', aiKey: 'xxxxxxxxxxxx', pineconeKey: '', password: '' }, [
+  assert.ok(validateForm({ provider: 'course', aiKey: 'xxxxxxxxxxxx', pineconeKey: '', password: '' }, [
     'PINECONE_API_KEY',
     'AUTH_PASSWORD',
   ]).aiKey, 'the example placeholder is not a key');
@@ -115,20 +115,28 @@ test('validateForm rejects pasted whitespace, short passwords, quotes and unknow
 
 test('validateForm explains that a Claude (Anthropic) key will not work as the AI key', () => {
   const saved = ['PINECONE_API_KEY', 'AUTH_PASSWORD'];
-  for (const provider of ['cbs', 'openai']) {
+  for (const provider of ['course', 'openai']) {
     const { aiKey } = validateForm(
       { provider, aiKey: 'sk-ant-api03-abcdefghijklmnop', pineconeKey: '', password: '' },
       saved,
     );
     assert.match(aiKey ?? '', /Claude \(Anthropic\) key/);
-    assert.match(aiKey ?? '', /CBS or OpenAI key/);
+    assert.match(aiKey ?? '', /the course's key or an OpenAI key/);
   }
   const openaiKey = { provider: 'openai', aiKey: 'sk-proj-abcdefghijklmnop', pineconeKey: '', password: '' };
   assert.deepEqual(validateForm(openaiKey, saved), {}, 'an OpenAI key is still accepted');
 });
 
+test('validateForm notices a key that does not match the choice above it', () => {
+  const saved = ['PINECONE_API_KEY', 'AUTH_PASSWORD'];
+  const form = (provider, aiKey) => validateForm({ provider, aiKey, pineconeKey: '', password: '' }, saved);
+  assert.match(form('course', 'sk-proj-abcdefghijklmnop').aiKey, /starts with "cp_"/);
+  assert.match(form('openai', 'cp_abcdefghijklmnop').aiKey, /Pick "The course's key"/);
+  assert.deepEqual(form('course', 'cp_abcdefghijklmnop'), {});
+});
+
 test('BASE_URLS map the two AI choices', () => {
-  assert.equal(BASE_URLS.cbs, 'https://cbsai.business.columbia.edu/api/v1');
+  assert.equal(BASE_URLS.course, 'https://genai-at-cbs.vercel.app/api/copilot/v1');
   assert.equal(BASE_URLS.openai, 'https://api.openai.com/v1');
 });
 
@@ -244,11 +252,16 @@ test('checkAiKey says where to get the key again when the AI service refuses it'
   assert.equal(openai.ok, false);
   // OpenAI shows a key only once too: the fix is the saved copy or a new key.
   assert.match(openai.problem, /from where you saved it, or make a new one at https:\/\/platform\.openai\.com\/api-keys/);
-  const cbs = await checkAiKey(BASE_URLS.cbs, 'sk-bad-key', {
-    fetch: fakeFetch({ 'GET /api/v1/models': refused }).impl,
+  const course = await checkAiKey(BASE_URLS.course, 'cp_bad-key', {
+    fetch: fakeFetch({ 'GET /api/copilot/v1/models': refused }).impl,
   });
-  assert.equal(cbs.ok, false);
-  assert.match(cbs.problem, /Copy it again from https:\/\/cbsai\.business\.columbia\.edu/);
+  assert.equal(course.ok, false);
+  assert.match(course.problem, /make a new one at https:\/\/genai-at-cbs\.vercel\.app\/mba-copilot/);
+  const usedUp = await checkAiKey(BASE_URLS.course, 'cp_used-up', {
+    fetch: fakeFetch({ 'GET /api/copilot/v1/models': { status: 402, body: {} } }).impl,
+  });
+  assert.equal(usedUp.ok, false);
+  assert.match(usedUp.problem, /used up or has ended[\s\S]*My own OpenAI key/);
 });
 
 test('parseStoreAccess reads the access line of `vercel blob get-store`', () => {

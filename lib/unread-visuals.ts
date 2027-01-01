@@ -1,6 +1,6 @@
 /**
- * The pictures and charts in an uploaded file, which the copilot can't read: the backend's
- * `unread` report from /extract. Each list has one entry per picture or chart, giving the
+ * The pictures and charts in an uploaded file that weren't read (the chat model describes
+ * the others, and the copilot searches those descriptions): the backend's `unread` report from /extract. Each list has one entry per picture or chart, giving the
  * page or slide it's on, or null for Word files, which have no fixed pages.
  */
 export interface UnreadVisuals {

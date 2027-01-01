@@ -84,7 +84,7 @@ export default function SettingsModal({ isOpen, onClose, settings, onSave }: Set
               ))}
             </select>
             <p className="text-xs text-slate-500 mt-1">
-              GPT-4o is more capable but costs more. GPT-4o Mini is recommended for most use cases.
+              The course&apos;s key works with this model. With your own OpenAI key, you can add others in app/types.ts.
             </p>
           </div>
 

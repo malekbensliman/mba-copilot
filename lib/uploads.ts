@@ -52,6 +52,21 @@ export function isIdList(value: unknown): value is string[] {
 }
 
 /**
+ * Run `read` again, once, when its reply never arrived. Reading a file with many pictures
+ * takes a while, and the connection sometimes breaks although the server did its part: the
+ * browser reports that as a TypeError ("Failed to fetch"), or a cut-off reply as a
+ * SyntaxError. Errors the server did send are not retried.
+ */
+export async function againIfReplyLost<T>(read: () => Promise<T>): Promise<T> {
+  try {
+    return await read();
+  } catch (err) {
+    if (err instanceof TypeError || err instanceof SyntaxError) return read();
+    throw err;
+  }
+}
+
+/**
  * Index an extracted upload with `embed`, or `discard` it when indexing fails partway: its
  * first batches are already stored, but it never reaches the list, so a retry couldn't
  * replace it and a partial copy would show up after a reload. The discard is best effort,

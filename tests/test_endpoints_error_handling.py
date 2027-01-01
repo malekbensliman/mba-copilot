@@ -82,3 +82,21 @@ def test_delete_document_error_returns_clean_detail(caplog: pytest.LogCaptureFix
     assert exc_info.value.status_code == 500
     assert exc_info.value.detail == "Couldn't delete the document."
     assert _logged_with_traceback(caplog, "secret-internal-error")
+
+
+def test_a_used_up_course_key_says_what_to_do() -> None:
+    """The one failure a student can fix gets its own message, without the service's text."""
+    import httpx2
+    from openai import APIStatusError
+
+    request = httpx2.Request("POST", "https://example.com/v1/embeddings")
+    refused = APIStatusError(
+        "secret-internal-error", response=httpx2.Response(402, request=request), body=None
+    )
+    with mock.patch.object(backend, "generate_embedding", side_effect=refused):
+        with pytest.raises(HTTPException) as exc_info:
+            asyncio.run(backend.chat(backend.ChatRequest(message="hello")))
+
+    assert exc_info.value.status_code == 402
+    assert exc_info.value.detail == backend.KEY_RAN_OUT
+    assert "own OpenAI key" in str(exc_info.value.detail)

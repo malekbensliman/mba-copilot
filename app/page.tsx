@@ -48,7 +48,7 @@ import {
   type MoveOutcome,
 } from '@/lib/tree-moves';
 import {
-  embedOrDiscard,
+  againIfReplyLost, embedOrDiscard,
   replaceIdsFor,
   uploadPath,
   withUploadedDocument,
@@ -135,7 +135,7 @@ export default function Home() {
   // Why the last upload failed. Unlike `error`, it stays until dismissed: the fix it
   // describes (e.g. a Public Blob store) takes longer to read than a 5-second banner.
   const [uploadError, setUploadError] = useState<string | null>(null);
-  // One line per uploaded file with pictures or charts the copilot couldn't read. Stays
+  // One line per uploaded file with pictures or charts that weren't read. Stays
   // until dismissed or the next upload, so the student can see what wasn't learned.
   const [unreadNotes, setUnreadNotes] = useState<string[]>([]);
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -157,9 +157,7 @@ export default function Home() {
   const tokenStats = useMemo(() => {
     // Token counting with model context limits
     const MODEL_CONTEXT_LIMITS: Record<string, number> = {
-      'gpt-4o-mini': 128000,
-      'gpt-4o': 128000,
-      'gpt-3.5-turbo': 16385,
+      'gpt-6-luna': 1050000,
     };
 
     try {
@@ -388,68 +386,71 @@ export default function Home() {
           const totalChunks = Math.ceil(file.size / CHUNK_SIZE);
           console.log(`Using chunked upload for ${file.name} (${(file.size / 1024 / 1024).toFixed(2)} MB, ${totalChunks} chunks)`);
 
-          // Step 1: Upload each chunk as an individual blob
-          const parts: Array<{ url: string; partNumber: number }> = [];
-          for (let i = 0; i < totalChunks; i++) {
-            const start = i * CHUNK_SIZE;
-            const end = Math.min(start + CHUNK_SIZE, file.size);
-            const chunk = file.slice(start, end);
-            const partNumber = i + 1;
+          // The parts are deleted once the file is read, so a second try sends them again.
+          extracted = await againIfReplyLost(async () => {
+            // Step 1: Upload each chunk as an individual blob
+            const parts: Array<{ url: string; partNumber: number }> = [];
+            for (let i = 0; i < totalChunks; i++) {
+              const start = i * CHUNK_SIZE;
+              const end = Math.min(start + CHUNK_SIZE, file.size);
+              const chunk = file.slice(start, end);
+              const partNumber = i + 1;
 
-            setUploadStatus(`Uploading ${displayName}... (part ${partNumber}/${totalChunks}) Do not refresh the page.`);
+              setUploadStatus(`Uploading ${displayName}... (part ${partNumber}/${totalChunks}) Do not refresh the page.`);
 
-            // Vercel sometimes kills the function right after the blob upload
-            // succeeds but before it returns the part URL (the client sees a
-            // 500 / no status). The blob is fine — retrying the part with
-            // backoff almost always lands it, so don't fail the whole file.
-            let partData: { url: string; partNumber: number } | undefined;
-            const maxAttempts = 4;
-            for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-              try {
-                const partFormData = new FormData();
-                partFormData.append('chunk', chunk);
-                partFormData.append('partNumber', String(partNumber));
+              // Vercel sometimes kills the function right after the blob upload
+              // succeeds but before it returns the part URL (the client sees a
+              // 500 / no status). The blob is fine — retrying the part with
+              // backoff almost always lands it, so don't fail the whole file.
+              let partData: { url: string; partNumber: number } | undefined;
+              const maxAttempts = 4;
+              for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+                try {
+                  const partFormData = new FormData();
+                  partFormData.append('chunk', chunk);
+                  partFormData.append('partNumber', String(partNumber));
 
-                const partRes = await fetch('/api/upload-chunk?action=part', {
-                  method: 'POST',
-                  body: partFormData,
-                });
-                if (!partRes.ok) {
-                  const errData = await partRes.json().catch(() => ({}));
-                  throw new Error(errData.error || `Part ${partNumber} failed (HTTP ${partRes.status})`);
+                  const partRes = await fetch('/api/upload-chunk?action=part', {
+                    method: 'POST',
+                    body: partFormData,
+                  });
+                  if (!partRes.ok) {
+                    const errData = await partRes.json().catch(() => ({}));
+                    throw new Error(errData.error || `Part ${partNumber} failed (HTTP ${partRes.status})`);
+                  }
+                  partData = await partRes.json();
+                  break;
+                } catch (err) {
+                  if (attempt === maxAttempts) throw err;
+                  await new Promise((resolve) => setTimeout(resolve, 500 * 2 ** (attempt - 1)));
+                  setUploadStatus(
+                    `Uploading ${displayName}... (part ${partNumber}/${totalChunks}, retry ${attempt}/${maxAttempts - 1}) Do not refresh the page.`,
+                  );
                 }
-                partData = await partRes.json();
-                break;
-              } catch (err) {
-                if (attempt === maxAttempts) throw err;
-                await new Promise((resolve) => setTimeout(resolve, 500 * 2 ** (attempt - 1)));
-                setUploadStatus(
-                  `Uploading ${displayName}... (part ${partNumber}/${totalChunks}, retry ${attempt}/${maxAttempts - 1}) Do not refresh the page.`,
-                );
               }
+              if (!partData) {
+                throw new Error(`Failed to upload part ${partNumber}`);
+              }
+              parts.push({ url: partData.url, partNumber: partData.partNumber });
             }
-            if (!partData) {
-              throw new Error(`Failed to upload part ${partNumber}`);
-            }
-            parts.push({ url: partData.url, partNumber: partData.partNumber });
-          }
 
-          // Step 2: Extract — backend downloads parts, concatenates, and parses
-          // into chunks (no embedding yet), so this request stays under the
-          // serverless time limit even for large files.
-          setUploadStatus(`Processing ${displayName}... Do not refresh the page.`);
-          replaceIds = replaceIdsFor(documentsRef.current, finalFilename);
-          const extractRes = await fetch('/api/upload-chunk?action=extract', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ parts, filename: finalFilename, replace_ids: replaceIds }),
+            // Step 2: Extract — backend downloads parts, concatenates, and parses
+            // into chunks (no embedding yet), so this request stays under the
+            // serverless time limit even for large files.
+            setUploadStatus(`Reading ${displayName}... Pictures and charts can take a minute or two. Do not refresh the page.`);
+            replaceIds = replaceIdsFor(documentsRef.current, finalFilename);
+            const extractRes = await fetch('/api/upload-chunk?action=extract', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ parts, filename: finalFilename, replace_ids: replaceIds }),
+            });
+            if (!extractRes.ok) {
+              const errData = await extractRes.json().catch(() => ({}));
+              throw new Error(errData.error || errData.detail || 'Failed to process upload');
+            }
+
+            return (await extractRes.json()) as ExtractResponse;
           });
-          if (!extractRes.ok) {
-            const errData = await extractRes.json().catch(() => ({}));
-            throw new Error(errData.error || errData.detail || 'Failed to process upload');
-          }
-
-          extracted = await extractRes.json();
           // Step 3: Embed the parsed chunks in batches from the browser; if that fails
           // partway, delete the half-stored document so no partial copy is left behind.
           await embedOrDiscard(
@@ -470,16 +471,18 @@ export default function Home() {
           replaceIds = replaceIdsFor(documentsRef.current, finalFilename);
           formData.append('replace_ids', JSON.stringify(replaceIds));
 
-          const res = await fetch('/api/backend/extract', {
-            method: 'POST',
-            body: formData,
+          setUploadStatus(`Reading ${displayName}... Pictures and charts can take a minute or two. Do not refresh the page.`);
+          extracted = await againIfReplyLost(async () => {
+            const res = await fetch('/api/backend/extract', {
+              method: 'POST',
+              body: formData,
+            });
+            if (!res.ok) {
+              const errData = await res.json().catch(() => ({}));
+              throw new Error(errData.detail || 'Upload failed');
+            }
+            return (await res.json()) as ExtractResponse;
           });
-          if (!res.ok) {
-            const errData = await res.json().catch(() => ({}));
-            throw new Error(errData.detail || 'Upload failed');
-          }
-
-          extracted = await res.json();
           await embedOrDiscard(
             () => embedInBatches(extracted, displayName, setUploadStatus),
             () => discardDocument(extracted.document_id),
@@ -833,9 +836,9 @@ export default function Home() {
 
             {unreadNotes.length > 0 && (
               <div role="status" className="mt-2 rounded border border-amber-200 bg-amber-50 p-2 text-sm text-amber-800">
-                <p className="font-medium">Pictures and charts weren&apos;t read</p>
+                <p className="font-medium">Some pictures and charts weren&apos;t read</p>
                 <p className="mt-1 text-xs">
-                  The copilot reads text only, so it can&apos;t answer from these.
+                  The copilot can&apos;t answer from these. To try again, upload the file again.
                 </p>
                 <ul className="mt-1 list-disc space-y-1 pl-4">
                   {/* Two files in a folder can share a name, so the position keys each line. */}
